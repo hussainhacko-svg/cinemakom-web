@@ -1,51 +1,117 @@
-# Cinemakom for the web
+# Cinemakom for the web · سينماكم
 
-The Cinemakom app as a website: browse, search and watch Cinemana in any
-modern browser on phones, tablets, computers and TVs, in English and Arabic.
+Browse Cinemana, find a movie or series, and pick up where you left off in a browser. Cinemakom supports English and right-to-left Arabic on phones, tablets, computers, and TVs.
 
-It is a static site: plain HTML, CSS and JavaScript, with no framework, build
-step, server or account. Each visitor's browser talks straight to Cinemana, so
-**it only works on networks that reach Cinemana (Earthlink)**, like the app.
+**[Open Cinemakom](https://cinemakom.pages.dev/)** · [Run locally](#run-locally) · [Keyboard controls](#keyboard-controls) · [Deploy](#deploy)
 
-## Try it
+> **Network requirement**
+>
+> Your device needs access to Cinemana through a supported network such as Earthlink. The website can open on other networks, but the catalog and video streams may be unreachable. Hosting your own copy has the same requirement.
 
-    python3 tools/serve.py
+![Cinemakom desktop home page in the gold Marquee theme, with a featured movie and a row of posters](docs/screenshots/home.jpg)
 
-in this folder, then open http://localhost:8080. For a phone on the same
-Wi-Fi, open `http://<this computer's address>:8080`.
+## On mobile
 
-## Put it online
+| Search in Arabic | Movie details | Playback settings |
+| :---: | :---: | :---: |
+| ![Arabic search results for Batman in the turquoise Tigris theme](docs/screenshots/search.jpg) | ![Interstellar with playback, favorites, genres, and credits in the Marquee theme](docs/screenshots/title.jpg) | ![English language, quality, and subtitle preferences in the red Bordeaux theme](docs/screenshots/settings.jpg) |
 
-1. `node tools/stamp.mjs` (**before every upload**: returning visitors keep the old
-   site otherwise).
-2. Publish at the root of an HTTPS site. Serve `index.html` for unknown
-   navigation paths so direct links and reloads work. Cloudflare Pages already
-   does this for this project.
-   `tools/`, `package.json` and this file aren't needed there.
+## Find and watch a title
 
-Turn on gzip or Brotli on the host if it isn't already.
+1. Choose **English** or **العربية** on your first visit. You can change the language and color theme in **Settings**.
+2. Browse the featured titles and collections on **Home**, or open **Search** and type a title. Choose **Movies** or **Series** to narrow the results. Going back from a title restores your filter and scroll position.
+3. Open a title to read its synopsis, explore genres and credits, or watch a trailer when available. Choose **Favorite** to save it to **Library**.
+4. Press **Play** or select an episode. Use the player to change speed, quality, or subtitles. **Skip intro** and **Next episode** appear when available.
+5. Return to **Continue watching** on Home or in Library to resume. You can also mark a title as watched or clear its progress.
 
-## Files
+In **Settings**, choose automatic quality or a preferred resolution, set subtitles to Arabic, English, or off, and adjust their size. Available resolutions and subtitle tracks vary by video.
 
-| | |
-|---|---|
-| `js/api.js` | The only file that knows Cinemana's URLs |
-| `js/parse.js` | Reads Cinemana's inconsistent JSON |
-| `js/store.js` | Preferences, favorites and watch progress, kept in the browser |
-| `js/i18n.js` | English and Arabic wording, from the app |
-| `js/ui.js`, `js/pages.js` | Shared pieces, and every page |
-| `js/player.js` | The player, loaded with the first video |
-| `js/app.js` | Start-up, navigation, TV remote |
-| `css/app.css` | The Marquee design and its three palettes |
-| `sw.js` | Keeps the site's files on the device |
-| `tools/check.mjs` | `node tools/check.mjs` tests every Cinemana call, live |
-| `tools/check_browser.py` | `python tools/check_browser.py` checks navigation, focus and player cleanup offline with Python Playwright and installed Chrome |
+## Keyboard controls
 
-The API and design are described in the app's repository (`docs/API.md`,
-`docs/DESIGN.md`). As in the app: no ratings, no filtering of content, no
-tracking. Fonts are under the SIL Open Font License (`fonts/licenses`).
+| Key | Action |
+| --- | --- |
+| `/` | Open Search while browsing outside a text field |
+| `K` | Play or pause |
+| `←` / `→` | Jump back or forward 10 seconds |
+| `↑` / `↓` | Raise or lower desktop volume by 5% |
+| `M` | Mute or unmute |
+| `F` | Toggle full screen |
+| `N` | Play the next episode when available |
+| `Esc` | Leave full screen or go back from the player |
 
-## Not here (the app has them)
+On supported TVs, use the directional pad to move between controls, **OK** to select, and **Back** to return. When a menu is open, the arrow keys may control the menu.
 
-Downloads, the styled (ASS) Arabic subtitles, the New episodes row, and
-subtitle timing.
+## Run locally
+
+The frontend uses HTML, CSS, and JavaScript modules. You only need Git and Python 3 to clone and serve it. There is no build step, package installation, or account setup.
+
+```sh
+git clone https://github.com/hussainhacko-svg/cinemakom-web.git
+cd cinemakom-web
+python tools/serve.py
+```
+
+Use `python3` if that is the Python 3 command on your system. Open [localhost:8080](http://localhost:8080) and stop the server with `Ctrl+C`.
+
+To test on a phone, connect it to the same trusted Wi-Fi network and open `http://<computer-LAN-IP>:8080`. The development server listens on all interfaces and serves the repository directory. Keep it on a trusted network.
+
+Try opening [a search for Batman](http://localhost:8080/search?q=Batman) directly and refreshing the page. The included server handles navigation paths such as `/search`, `/library`, and `/title/4328`. Older bookmarks such as `/#/search?q=Batman` also work.
+
+## Data and privacy
+
+The browser requests catalog data, artwork, subtitles, and streams directly from Cinemana and its delivery servers. The static host serves the website files. Cinemakom has no account system or analytics.
+
+- **Browser storage** keeps preferences, favorites, the last 10 saved searches, and up to 600 watch progress records. These stay in the current browser profile and site. A local copy and the hosted site have separate libraries.
+- **Clearing site data** removes those records. If storage is unavailable, changes may last only for the current visit.
+- **The service worker** caches the interface, fonts, and icons. Watching videos still requires a connection to Cinemana.
+
+The web version omits downloads, styled ASS Arabic subtitles, subtitle timing adjustments, and the native app's **New episodes** row. It has no ratings or content filtering.
+
+## Development
+
+| Files | Responsibility |
+| --- | --- |
+| [index.html](index.html), [css/app.css](css/app.css) | Page structure, responsive layouts, and the three themes |
+| [js/app.js](js/app.js) | Startup, routing, browser history, and TV navigation |
+| [js/pages.js](js/pages.js), [js/ui.js](js/ui.js) | Screens, cards, lists, and shared controls |
+| [js/api.js](js/api.js), [js/parse.js](js/parse.js) | Cinemana requests, response parsing, and subtitle conversion |
+| [js/player.js](js/player.js) | Video playback, controls, and media keys, loaded on first playback |
+| [js/store.js](js/store.js), [js/i18n.js](js/i18n.js) | Local storage and bilingual interface text |
+| [manifest.webmanifest](manifest.webmanifest), [sw.js](sw.js) | App metadata and cached site files |
+
+### Browser checks
+
+With Google Chrome installed, run these commands from the repository root. The test starts its own local server and simulates Cinemana responses, so it works without access to the live catalog.
+
+```sh
+python -m pip install playwright
+python tools/check_browser.py
+```
+
+The checks cover language focus, delayed navigation, search filters and scroll position, browser history, direct links, old bookmarks, and player cleanup.
+
+### Live API checks
+
+On a network that reaches Cinemana, use a recent Node.js release with built-in `fetch` to check the live endpoints.
+
+```sh
+node tools/check.mjs
+```
+
+## Deploy
+
+1. Before each site upload, run `node tools/stamp.mjs` from the repository root. It updates the file list and content-based cache version in `sw.js`.
+2. Publish `index.html`, `manifest.webmanifest`, `sw.js`, and the `css/`, `js/`, `icons/`, and `fonts/` directories at the root of an HTTPS site. The README, screenshots, and development tools can stay out of the upload.
+3. Serve `index.html` for unknown navigation paths while serving static assets normally. The current Cloudflare Pages project already handles this. Enable gzip or Brotli if available.
+4. Open `/library` directly in a fresh browser window and refresh. Then check that a returning browser loads the updated interface.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| The site opens but the catalog is empty | Check whether Cinemana works on the same device and network. Use the live API checks to narrow down endpoint failures. |
+| Reloading a title returns a 404 | Check the host's navigation fallback. For local testing, use `tools/serve.py`. |
+| Returning visitors see an older interface | Run the stamp script after changing site files and upload the updated `sw.js` with those files. |
+| Favorites or progress are missing | Check the site address, browser profile, and storage permissions before clearing any data. |
+
+Bundled fonts are distributed under the [SIL Open Font License](fonts/licenses/).
