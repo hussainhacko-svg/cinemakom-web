@@ -38,7 +38,7 @@ function hero(list) {
     const pic = h('img', { alt: '', width: 1350, height: 500, decoding: 'async' });
     pic.addEventListener('error', () => pic.remove());
     if (i === 0) { pic.setAttribute('fetchpriority', 'high'); pic.src = b.cover; }
-    const el = h('a', { class: 'slide', href: '#/title/' + b.titleId, 'aria-label': local(b) }, pic);
+    const el = h('a', { class: 'slide', href: '/title/' + b.titleId, 'aria-label': local(b) }, pic);
     el.picture = () => { if (!pic.getAttribute('src')) pic.src = b.cover; };
     track.appendChild(el);
     bulbs.appendChild(h('button', { tabindex: -1, 'aria-label': local(b), onclick: () => go(i) }));
@@ -61,7 +61,7 @@ function hero(list) {
     add(info, [h('p', { class: 'eyebrow' }, t('nowShowing')), h('h1', display(local(b)), local(b)),
       h('p', { class: 'caption' }, joined(meta(b).concat(b.series ? t('oneSeries') : length(b.duration)))),
       h('div', { class: 'actions' },
-        h('a', { class: 'btn primary', href: '#/watch/' + target.id }, icon('play'), playLabel({ left: target.left })), favoriteButton(b, true))]);
+        h('a', { class: 'btn primary', href: '/watch/' + target.id }, icon('play'), playLabel({ left: target.left })), favoriteButton(b, true))]);
   }
   let waiting = false;
   track.addEventListener('scroll', () => {
@@ -98,9 +98,9 @@ function hero(list) {
 function continueCard(r, changed) {
   const name = local(r.title);
   const ep = r.done ? r.next : r.s ? r : null;
-  const href = '#/watch/' + (r.done ? r.next.id : r.videoId);
+  const href = '/watch/' + (r.done ? r.next.id : r.videoId);
   return h('div', { class: 'continue' },
-    h('a', { class: 'thumb', href: '#/title/' + r.title.id, 'aria-label': name }, r.title.poster && img(r.title.poster)),
+    h('a', { class: 'thumb', href: '/title/' + r.title.id, 'aria-label': name }, r.title.poster && img(r.title.poster)),
     h('a', { class: 'grow', href },
       h('b', { dir: 'auto' }, name),
       ep && h('small', {}, t('season', ep.s) + ' · ' + t('episode', ep.e)),
@@ -122,16 +122,16 @@ export function home() {
   const drawContinue = () => {
     const list = store.continueWatching().slice(0, 12);
     clear(going);
-    if (list.length) add(going, [header(t('continueWatching'), '#/library'), scroller(list.map(r => continueCard(r, drawContinue)), 'continues')]);
+    if (list.length) add(going, [header(t('continueWatching'), '/library'), scroller(list.map(r => continueCard(r, drawContinue)), 'continues')]);
   };
-  const key = k => lazyRow(t(k), '#/list/' + k, () => api.list(k, 0));
+  const key = k => lazyRow(t(k), '/list/' + k, () => api.list(k, 0));
   const loadGroups = async () => {
     const box = h('div', {}, row(t('loading')), row(t('loading')));
     rows.appendChild(box);
     try {
       const groups = await api.groups(lang());
       clear(box);
-      add(box, groups.map(g => row(g.title, g.more ? '#/group/' + g.id : null, g.items)));
+      add(box, groups.map(g => row(g.title, g.more ? '/group/' + g.id : null, g.items)));
     } catch (e) {
       clear(box).appendChild(errorBox(e, () => { box.remove(); loadGroups(); }));
     }
@@ -142,7 +142,7 @@ export function home() {
     const genreRows = h('div');
     rows.appendChild(genreRows);
     api.genres(lang()).then(list => add(genreRows, list.slice(0, 12).map(g =>
-      lazyRow(g.title, '#/genre/' + g.id, () => api.genre({ id: g.id }, 0)))), () => {});
+      lazyRow(g.title, '/genre/' + g.id, () => api.genre({ id: g.id }, 0)))), () => {});
   };
 
   let banner;
@@ -160,8 +160,8 @@ export function home() {
   return { el, title: '', show: drawContinue, destroy: () => { if (banner && banner.stop) banner.stop(); } };
 }
 
-export const logo = () => h('a', { class: 'logo', href: '#/', 'aria-label': 'Cinemakom' },
-  h('img', { src: 'icons/mark-small.svg', alt: '', width: 36, height: 36 }),
+export const logo = () => h('a', { class: 'logo', href: '/', 'aria-label': 'Cinemakom' },
+  h('img', { src: '/icons/mark-small.svg', alt: '', width: 36, height: 36 }),
   h('span', {}, h('b', { class: 'latin' }, 'CINEMAKOM'), h('b', { class: 'arabic', lang: 'ar' }, 'سينماكم')));
 
 // ---- Lists ----
@@ -170,7 +170,7 @@ const heading = (title, ...rest) => h('div', { class: 'heading' },
   h('button', { class: 'round back', 'aria-label': t('back'), onclick: () => window.goBack() }, icon('prev')), h('h1', display(title), title), rest);
 
 export function list(key) {
-  if (!api.lists[key]) return null;
+  if (!Object.prototype.hasOwnProperty.call(api.lists, key)) return null;
   const g = grid(p => api.list(key, p));
   return { el: h('div', { class: 'page' }, heading(t(key)), g), title: t(key), destroy: g.stop };
 }
@@ -246,13 +246,13 @@ export function search(_, params) {
         h('button', { class: 'bare', 'aria-label': t('removeSearch', r), onclick: () => { store.forget(r); start(); } }, icon('close')))))]);
     }
     add(body, [header(t('browseGenres')), genres]);
-    fill(genres, () => api.genres(lang()), all => h('div', { class: 'tiles' }, all.map(g => h('a', { href: '#/genre/' + g.id }, g.title))));
+    fill(genres, () => api.genres(lang()), all => h('div', { class: 'tiles' }, all.map(g => h('a', { href: '/genre/' + g.id }, g.title))));
   };
   const run = () => {
     clearTimeout(timer);
     if (current) { current.stop(); current = null; }
     kinds.hidden = !q;
-    history.replaceState(history.state, '', '#/search' + (q ? '?q=' + encodeURIComponent(q) : ''));
+    page.replacePath('/search' + (q ? '?q=' + encodeURIComponent(q) : ''));
     if (!q) return start();
     const asked = q, only = kind;
     // A page with nothing of the chosen kind isn't the end of the results.
@@ -272,11 +272,16 @@ export function search(_, params) {
     clearTimeout(timer);
     timer = setTimeout(() => { const v = input.value.trim(); if (v !== q) { q = v; run(); } }, 400);
   });
-  run();
-  return {
+  const page = {
     el, title: t('search'), destroy: () => { clearTimeout(timer); if (current) current.stop(); },
-    show: first => { if (first && !q && window.matchMedia('(hover: hover)').matches) input.focus({ preventScroll: true }); },
+    hide: () => { clearTimeout(timer); input.value = q; },
+    show: first => {
+      if (!first) return;
+      run();
+      if (!q && window.matchMedia('(hover: hover)').matches) input.focus({ preventScroll: true });
+    },
   };
+  return page;
 }
 
 // ---- A title ----
@@ -289,7 +294,7 @@ export function title(titleId, params, page) {
     try {
       const it = await api.details(titleId);
       // A link to an episode opens its series.
-      if (it.titleId !== titleId) { location.replace('#/title/' + it.titleId); return; }
+      if (it.titleId !== titleId) { self.keep = false; self.redirect('/title/' + it.titleId); return; }
       draw(it);
     } catch (e) {
       clear(el);
@@ -311,7 +316,7 @@ export function title(titleId, params, page) {
       const row = !it.series && store.progress(it.titleId);
       clear(actions);
       add(actions, [
-        h('a', { class: 'btn primary', href: '#/watch/' + target.id }, icon('play'), playLabel(target)), favoriteButton(it),
+        h('a', { class: 'btn primary', href: '/watch/' + target.id }, icon('play'), playLabel(target)), favoriteButton(it),
         it.trailer && h('a', { class: 'btn', href: 'https://www.youtube.com/watch?v=' + it.trailer, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), t('trailer')),
         !it.series && h('button', { class: 'btn', onclick: () => { if (row && row.done) store.clearProgress(it.titleId); else store.markWatched(it); drawActions(); } },
           icon('check'), t(row && row.done ? 'markUnwatched' : 'markWatched')),
@@ -342,7 +347,7 @@ export function title(titleId, params, page) {
           const p = store.progress(ep.id);
           const done = p && p.done;
           return h('li', { class: ep.id === last.id ? 'current' : '' },
-            h('a', { class: 'grow', href: '#/watch/' + ep.id },
+            h('a', { class: 'grow', href: '/watch/' + ep.id },
               h('span', { class: 'numeral' + (done ? ' done' : p ? ' started' : '') }, String(ep.label.first).padStart(2, '0')),
               h('span', { class: 'grow' }, h('b', {}, episodeName(ep.label)),
                 h('small', {}, joined([length(ep.duration), ep.label.finale && t('final'), done ? t('watched') : p && minutesLeft(p.dur - p.pos)])),
@@ -370,7 +375,7 @@ export function title(titleId, params, page) {
       return '';
     });
 
-    const crew = people => people.slice(0, 3).map((p, i) => [i ? t('comma') : '', h('a', { href: '#/person/' + p.id }, h('bdi', {}, p.name))]);
+    const crew = people => people.slice(0, 3).map((p, i) => [i ? t('comma') : '', h('a', { href: '/person/' + p.id }, h('bdi', {}, p.name))]);
     const fact = (label, value) => value && value.length !== 0 && [h('dt', {}, label), h('dd', {}, value)];
     const about = local({ en: it.enText, ar: it.arText });
     const people = it.directors.concat(it.writers, it.cast).filter((p, i, a) => a.findIndex(x => x.id === p.id) === i);
@@ -386,14 +391,14 @@ export function title(titleId, params, page) {
           h('p', { class: 'caption' }, joined([it.year, t(it.series ? 'oneSeries' : 'movie'), it.series ? '' : length(it.duration)])),
           actions,
           about && h('p', { class: 'synopsis', dir: dir(about) }, about),
-          h('div', { class: 'genre-chips' }, it.genres.map(g => h('a', { class: 'chip', href: '#/genre-name/' + encodeURIComponent(local(g)) }, local(g))))),
+          h('div', { class: 'genre-chips' }, it.genres.map(g => h('a', { class: 'chip', href: '/genre-name/' + encodeURIComponent(local(g)) }, local(g))))),
         h('dl', { class: 'about' },
           fact(t('originalTitle'), it.other && it.other !== name && h('bdi', {}, it.other)),
           fact(t('directedBy'), crew(it.directors)), fact(t('writtenBy'), crew(it.writers)),
           fact(t('audio'), local(it.audio)), fact(t('subtitles'), it.subtitles.map(s => t(s.lang)).join(t('comma'))),
           fact(t('length'), it.series ? seasonsFact : length(it.duration)))),
       it.series && episodesBox,
-      people.length > 0 && h('section', {}, header(t('cast')), scroller(people.map(p => h('a', { class: 'person', href: '#/person/' + p.id },
+      people.length > 0 && h('section', {}, header(t('cast')), scroller(people.map(p => h('a', { class: 'person', href: '/person/' + p.id },
         h('span', { class: 'face', 'data-initial': p.name.charAt(0) }, p.photo && img(p.photo)), h('b', { dir: 'auto' }, p.name), h('small', {}, t(p.role)))))),
       similar]);
     drawActions();
@@ -409,11 +414,13 @@ export function title(titleId, params, page) {
 // A title only names its genres; the genre list has their ids.
 export function genreName(name) {
   const el = h('div', { class: 'page' }, loader());
+  const page = { el, title: name, keep: false };
   api.genres(lang()).then(all => {
+    if (!page.isCurrent()) return;
     const g = all.find(x => x.title === name);
-    location.replace(g ? '#/genre/' + g.id : '#/search');
+    page.redirect(g ? '/genre/' + g.id : '/search');
   }, e => { clear(el).appendChild(errorBox(e, () => location.reload())); });
-  return { el, title: name };
+  return page;
 }
 
 export function person(staffId) {
@@ -472,9 +479,9 @@ export function welcome(done) {
     document.documentElement.lang = picked;
     document.documentElement.dir = picked === 'ar' ? 'rtl' : 'ltr';
     clear(el);
-    add(el, [h('img', { src: 'icons/mark-full.svg', alt: 'Cinemakom', width: 112, height: 112 }), h('h1', {}, 'Choose your language', h('br'), h('span', { lang: 'ar' }, 'اختر لغتك')),
+    add(el, [h('img', { src: '/icons/mark-full.svg', alt: 'Cinemakom', width: 112, height: 112 }), h('h1', {}, 'Choose your language', h('br'), h('span', { lang: 'ar' }, 'اختر لغتك')),
       h('div', { class: 'languages' }, [['en', 'English'], ['ar', 'العربية']].map(([v, name]) =>
-        h('button', { lang: v, 'aria-pressed': String(v === picked), onclick: () => { picked = v; draw(); el.querySelector(`[lang=${v}]`).focus(); } }, name))),
+        h('button', { lang: v, 'aria-pressed': String(v === picked), onclick: () => { picked = v; draw(); el.querySelector(`button[lang=${v}]`).focus(); } }, name))),
       h('button', { class: 'btn primary', onclick: () => { store.setPref('lang', picked); done(); } }, t('continue')),
       h('p', { class: 'caption' }, t('changeLater'))]);
   };

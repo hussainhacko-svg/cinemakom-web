@@ -11,17 +11,13 @@ const ROUTES = {
 const KEPT = 8; // pages kept whole, so Back is instant and lands where you were
 
 let main, at = null, playerModule;
-const kept = new Map(); // history entry -> {hash, page, y, tracks}
+const kept = new Map(); // history entry -> {path, page, y, tracks}
 
 function parse() {
-  const raw = location.hash.replace(/^#\/?/, '');
-  const [path, qs] = raw.split('?');
+  const path = location.pathname.slice(1).replace(/\/+$/, '');
   const [name, ...rest] = path.split('/');
   const params = {};
-  for (const pair of (qs || '').split('&')) {
-    const i = pair.indexOf('=');
-    if (i > 0) try { params[pair.slice(0, i)] = decodeURIComponent(pair.slice(i + 1)); } catch (e) { /* a broken link */ }
-  }
+  new URLSearchParams(location.search).forEach((value, key) => { params[key] = value; });
   let arg = rest.join('/');
   try { arg = decodeURIComponent(arg); } catch (e) { arg = ''; }
   return { name, arg, params };
@@ -29,14 +25,15 @@ function parse() {
 
 const TABS = { '': 'home', search: 'search', library: 'library', settings: 'settings' };
 function bars() {
-  const link = (path, name) => h('a', { href: '#/' + path, 'data-tab': path }, icon(name), h('span', {}, t(name)));
+  const link = (path, name) => h('a', { href: '/' + path, 'data-tab': path }, icon(name), h('span', {}, t(name)));
   return h('header', { class: 'bar-top' }, pages.logo(), h('nav', { 'aria-label': 'Cinemakom' }, Object.keys(TABS).map(p => link(p, TABS[p]))));
 }
 
 function leave() {
   if (!at) return;
+  if (at.page.hide) at.page.hide();
   at.y = window.scrollY;
-  at.hash = at.page.keep === false ? '' : at.shown;
+  at.path = at.page.keep === false ? '' : at.shown;
   at.tracks = [].map.call(at.page.el.querySelectorAll('.track,.hero-track'), x => [x, x.scrollLeft]).filter(x => x[1]);
   if (at.page.keep === false) { drop(at.n); }
   at = null;
@@ -47,8 +44,26 @@ function drop(n) {
   kept.delete(n);
 }
 
+const currentPath = () => location.pathname + location.search;
+
+// Upgrade bookmarks from the old hash router without adding a Back step.
+function upgradeBookmark() {
+  if (location.hash.startsWith('#/')) {
+    const path = location.hash.slice(1);
+    history.replaceState(history.state, '', location.origin + path);
+  }
+}
+
+function go(path, replace = false) {
+  if (!replace && currentPath() === path) return;
+  if (replace) history.replaceState(history.state, '', path);
+  else history.pushState(null, '', path);
+  navigate();
+}
+
 let count = 0;
 async function navigate() {
+  upgradeBookmark();
   const state = history.state;
   const going = state && state.n;
   const first = !at;
@@ -62,15 +77,15 @@ async function navigate() {
     kept.forEach((_, k) => { if (k >= n) drop(k); });
   }
   const turn = ++count;
-  const hash = location.hash;
+  const path = currentPath();
   const route = parse();
   document.body.classList.toggle('watching', route.name === 'watch');
 
   let entry = kept.get(n);
-  const back = entry && entry.hash === hash;
+  const back = entry && entry.page.keep !== false && entry.path === path;
   if (!back) {
     if (entry) drop(n);
-    let make = ROUTES[route.name];
+    let make = Object.prototype.hasOwnProperty.call(ROUTES, route.name) && ROUTES[route.name];
     if (route.name === 'watch') {
       // The player loads with the first video.
       clear(main);
@@ -81,8 +96,15 @@ async function navigate() {
       make = playerModule.watch;
     }
     const page = make && (route.arg || !/^(watch|title|genre|group|person|genre-name)$/.test(route.name)) ? make(route.arg, route.params) : null;
-    if (!page) { location.replace('#/'); return; }
+    if (!page) { go('/', true); return; }
     entry = { n, page };
+    page.isCurrent = () => at === entry && currentPath() === entry.shown && history.state && history.state.n === n;
+    page.redirect = target => { if (page.isCurrent()) go(target, true); };
+    page.replacePath = target => {
+      if (!page.isCurrent()) return;
+      history.replaceState(history.state, '', target);
+      entry.shown = currentPath();
+    };
     page.retitle = () => { if (at === entry) document.title = page.title ? page.title + ' · ' + t2() : t2(); };
     kept.set(n, entry);
     if (kept.size > KEPT) {
@@ -93,7 +115,7 @@ async function navigate() {
     }
   }
   at = entry;
-  entry.shown = hash;
+  entry.shown = path;
   clear(main).appendChild(entry.page.el);
   entry.page.retitle();
   for (const a of document.querySelectorAll('[data-tab]')) {
@@ -108,7 +130,7 @@ async function navigate() {
 const t2 = () => (document.documentElement.lang === 'ar' ? 'سينماكم' : 'Cinemakom');
 
 window.goBack = () => {
-  if (history.state && history.state.n > 1) history.back(); else location.replace('#/');
+  if (history.state && history.state.n > 1) history.back(); else go('/', true);
 };
 
 // Arrow keys move the focus on TVs, whose browsers have only a remote.
@@ -164,13 +186,21 @@ function start() {
   add(document.body, [h('a', { class: 'skip', href: '#main', onclick: e => { e.preventDefault(); main.focus(); } }, t('skipToPage')), bars(), main]);
   if (/\b(TV|Tizen|Web0S|webOS|AFT\w+|BRAVIA|HbbTV|CrKey)\b|SmartTV|SMART-TV|GoogleTV/i.test(navigator.userAgent)) remote();
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
-  window.addEventListener('hashchange', navigate);
+  window.addEventListener('popstate', navigate);
+  document.addEventListener('click', e => {
+    if (e.defaultPrevented || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    const link = e.target.closest('a[href^="/"]');
+    if (!link || link.target || link.hasAttribute('download') || link.origin !== location.origin) return;
+    e.preventDefault();
+    go(link.pathname + link.search);
+  });
   document.addEventListener('keydown', e => {
-    if (e.key === '/' && !/INPUT|SELECT/.test(e.target.tagName) && !document.body.classList.contains('watching')) { e.preventDefault(); location.hash = '#/search'; }
+    if (e.key === '/' && !/INPUT|SELECT/.test(e.target.tagName) && !document.body.classList.contains('watching')) { e.preventDefault(); go('/search'); }
   });
   navigate();
 }
 
+upgradeBookmark();
 if (pref('lang')) start();
 else {
   clear(document.body).appendChild(pages.welcome(start));
@@ -178,5 +208,5 @@ else {
 
 // Keeps the site's own files on the device (not on a development machine).
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
 }

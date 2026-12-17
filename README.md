@@ -9,7 +9,7 @@ step, server or account. Each visitor's browser talks straight to Cinemana, so
 
 ## Try it
 
-    python3 -m http.server 8080
+    python3 tools/serve.py
 
 in this folder, then open http://localhost:8080. For a phone on the same
 Wi-Fi, open `http://<this computer's address>:8080`.
@@ -18,7 +18,9 @@ Wi-Fi, open `http://<this computer's address>:8080`.
 
 1. `node tools/stamp.mjs` (**before every upload**: returning visitors keep the old
    site otherwise).
-2. Upload the folder to any static host with HTTPS (it works from a subfolder).
+2. Publish at the root of an HTTPS site. Serve `index.html` for unknown
+   navigation paths so direct links and reloads work. Cloudflare Pages already
+   does this for this project.
    `tools/`, `package.json` and this file aren't needed there.
 
 Turn on gzip or Brotli on the host if it isn't already.
@@ -37,6 +39,7 @@ Turn on gzip or Brotli on the host if it isn't already.
 | `css/app.css` | The Marquee design and its three palettes |
 | `sw.js` | Keeps the site's files on the device |
 | `tools/check.mjs` | `node tools/check.mjs` tests every Cinemana call, live |
+| `tools/check_browser.py` | `python tools/check_browser.py` checks navigation, focus and player cleanup offline with Python Playwright and installed Chrome |
 
 The API and design are described in the app's repository (`docs/API.md`,
 `docs/DESIGN.md`). As in the app: no ratings, no filtering of content, no

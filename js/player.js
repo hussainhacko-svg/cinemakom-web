@@ -260,7 +260,7 @@ export function watch(firstId) {
     shouldPlay = true;
     const to = next.id;
     // In place, so full screen stays; Back still leaves the player.
-    history.replaceState(history.state, '', '#/watch/' + to);
+    page.replacePath('/watch/' + to);
     video.pause();
     open(to);
   }
@@ -437,9 +437,13 @@ export function watch(firstId) {
   document.addEventListener('keydown', key, true);
   document.addEventListener('visibilitychange', leaving);
   window.addEventListener('pagehide', save);
+  const mediaActions = [];
   if ('mediaSession' in navigator) {
     for (const [name, run] of [['play', play], ['pause', () => video.pause()], ['seekbackward', () => jump(-10)], ['seekforward', () => jump(10)], ['nexttrack', () => playNext()]]) {
-      try { navigator.mediaSession.setActionHandler(name, run); } catch (e) { /* not on this browser */ }
+      try {
+        navigator.mediaSession.setActionHandler(name, run);
+        mediaActions.push(name);
+      } catch (e) { /* not on this browser */ }
     }
   }
 
@@ -456,7 +460,10 @@ export function watch(firstId) {
     video.pause();
     video.removeAttribute('src'); // stops the download and frees the decoder
     video.load();
-    if ('mediaSession' in navigator) navigator.mediaSession.metadata = null;
+    if ('mediaSession' in navigator) {
+      for (const name of mediaActions) navigator.mediaSession.setActionHandler(name, null);
+      navigator.mediaSession.metadata = null;
+    }
   };
   page.show = () => el.focus({ preventScroll: true });
   open(firstId);

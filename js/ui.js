@@ -94,7 +94,7 @@ export const display = s => ({ class: 'display' + (dir(s) === 'rtl' ? ' ar' : ''
 
 export function card(it) {
   const title = local(it);
-  return h('a', { class: 'card', href: '#/title/' + it.titleId },
+  return h('a', { class: 'card', href: '/title/' + it.titleId },
     h('span', { class: 'poster' }, it.poster && img(it.poster)),
     h('b', { dir: 'auto' }, title), h('small', {}, joined(meta(it))));
 }
