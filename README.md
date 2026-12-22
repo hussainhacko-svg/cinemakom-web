@@ -2,7 +2,7 @@
 
 Browse Cinemana, find a movie or series, and pick up where you left off in a browser. Cinemakom supports English and right-to-left Arabic on phones, tablets, computers, and TVs.
 
-**[Open Cinemakom](https://cinemakom.pages.dev/)** · [Run locally](#run-locally) · [Keyboard controls](#keyboard-controls) · [Deploy](#deploy)
+**[Open Cinemakom](https://watch.cinemakom.com/)** · [Run locally](#run-locally) · [Keyboard controls](#keyboard-controls) · [Deploy](#deploy)
 
 > **Network requirement**
 >
