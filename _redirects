@@ -1,0 +1,17 @@
+# Cloudflare Pages: the app's own pages get index.html with status 200. The
+# target is "/" because Pages redirects "/index.html" to "/". Any other
+# address gets 404.html with status 404. Keep in step with ROUTES in
+# js/app.js. Query strings (/search?q=...) and old /#/ bookmarks need no rule.
+/search / 200
+/search/ / 200
+/library / 200
+/library/ / 200
+/settings / 200
+/settings/ / 200
+/list/* / 200
+/title/* / 200
+/genre/* / 200
+/genre-name/* / 200
+/group/* / 200
+/person/* / 200
+/watch/* / 200

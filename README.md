@@ -55,7 +55,7 @@ Use `python3` if that is the Python 3 command on your system. Open [localhost:80
 
 To test on a phone, connect it to the same trusted Wi-Fi network and open `http://<computer-LAN-IP>:8080`. The development server listens on all interfaces and serves the repository directory. Keep it on a trusted network.
 
-Try opening [a search for Batman](http://localhost:8080/search?q=Batman) directly and refreshing the page. The included server handles navigation paths such as `/search`, `/library`, and `/title/4328`. Older bookmarks such as `/#/search?q=Batman` also work.
+Try opening [a search for Batman](http://localhost:8080/search?q=Batman) directly and refreshing the page. The included server follows `_redirects` as Cloudflare Pages does: it serves the app for paths such as `/search`, `/library`, and `/title/4328`, and `404.html` for other addresses. Older bookmarks such as `/#/search?q=Batman` also work.
 
 ## Data and privacy
 
@@ -113,17 +113,23 @@ node tools/check.mjs
 
 ## Deploy
 
-1. Before each site upload, run `node tools/stamp.mjs` from the repository root. It updates the file list and content-based cache version in `sw.js`.
-2. Publish `index.html`, `manifest.webmanifest`, `sw.js`, and the `css/`, `js/`, `icons/`, and `fonts/` directories at the root of an HTTPS site. The README, screenshots, and development tools can stay out of the upload.
-3. Serve `index.html` for unknown navigation paths while serving static assets normally. The current Cloudflare Pages project already handles this. Enable gzip or Brotli if available.
-4. Open `/library` directly in a fresh browser window and refresh. Then check that a returning browser loads the updated interface.
+1. Build the site from the repository root:
+
+   ```sh
+   node tools/stamp.mjs && mkdir -p dist && cp -r index.html manifest.webmanifest sw.js css js icons fonts dist/
+   ```
+
+   The stamp script updates the file list and content-based cache version in `sw.js`, and copies `robots.txt`, `_redirects`, and `404.html` into `dist/`. The README, screenshots, and development tools stay out.
+2. Publish `dist/` at the root of an HTTPS site. Enable gzip or Brotli if available.
+3. On Cloudflare Pages, `_redirects` serves `index.html` for the app's pages, such as `/library` and `/title/4328`, and `404.html` answers every other address with a 404. On another host, set up the same rules: `index.html` for the paths listed in `_redirects`, static files as they are, and `404.html` with status 404 for the rest. When you add a page to `ROUTES` in `js/app.js`, add its path to `_redirects`.
+4. Open `/library` directly in a fresh browser window and refresh. Check that `/robots.txt` is plain text and that a made-up address such as `/nope` returns a 404. Then check that a returning browser loads the updated interface.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
 | The site opens but the catalog is empty | Check whether Cinemana works on the same device and network. Use the live API checks to narrow down endpoint failures. |
-| Reloading a title returns a 404 | Check the host's navigation fallback. For local testing, use `tools/serve.py`. |
+| Reloading a page returns a 404 | Check that its path is in `_redirects` and that the host follows those rules. For local testing, use `tools/serve.py`. |
 | Returning visitors see an older interface | Run the stamp script after changing site files and upload the updated `sw.js` with those files. |
 | Favorites or progress are missing | Check the site address, browser profile, and storage permissions before clearing any data. |
 
