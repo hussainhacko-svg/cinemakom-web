@@ -182,6 +182,46 @@ def check_touch(browser, base, width, height, lang, insets):
     context.close()
 
 
+# Volume changes that don't last, and page full screen that is there but refused.
+IPHONE = """
+  Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+    get() { return this.level === undefined ? 1 : this.level; },
+    set(v) { this.level = v; setTimeout(() => { this.level = undefined; }); }, configurable: true });
+  for (const name of ['fullscreenEnabled', 'webkitFullscreenEnabled'])
+    Object.defineProperty(Document.prototype, name, { get: () => false, configurable: true });
+  window.entered = 0;
+  HTMLVideoElement.prototype.webkitEnterFullscreen = () => { entered++; };
+"""
+
+
+def check_volume_and_full_screen(browser, base, iphone):
+    context = browser.new_context(viewport={"width": 956, "height": 440})
+    context.add_init_script("localStorage.setItem('cinemakom.prefs', JSON.stringify({lang: 'en'}))")
+    if iphone:
+        context.add_init_script(IPHONE)
+    page = context.new_page()
+    page.route(re.compile(r"^https://"), play_route)
+    page.set_default_timeout(8000)
+    page.goto(base + "watch/1")
+    page.wait_for_function("() => { const v = document.querySelector('.player video'); return v && !v.paused && v.currentTime > 0.5; }")
+    video = page.locator(".player video")
+    slider = page.locator(".player .volume")
+    video.evaluate("v => { v.muted = true; }")
+    page.keyboard.press("ArrowDown")
+    if iphone:
+        expect(slider).to_be_hidden()
+        assert video.evaluate("v => v.muted"), "a volume key that can't work unmuted the video"
+    else:
+        expect(slider).to_be_visible()
+        assert video.evaluate("v => !v.muted && v.volume === 0.95"), "the volume key did nothing"
+    page.keyboard.press("f")
+    if iphone:
+        page.wait_for_function("() => entered === 1")
+    else:
+        page.wait_for_function("() => document.fullscreenElement && document.fullscreenElement.matches('.player')")
+    context.close()
+
+
 if __name__ == "__main__":
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
@@ -195,6 +235,9 @@ if __name__ == "__main__":
             check_touch(browser, base, 320, 568, "ar", (0, 0, 0, 0))
             check_touch(browser, base, 820, 1180, "en", (24, 0, 20, 0))
             print("ok   phone and tablet taps, offers, subtitles and menus")
+            check_volume_and_full_screen(browser, base, iphone=False)
+            check_volume_and_full_screen(browser, base, iphone=True)
+            print("ok   volume and full screen, with and without an iPhone's limits")
         finally:
             browser.close()
             server.shutdown()

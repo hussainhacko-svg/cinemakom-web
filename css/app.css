@@ -238,7 +238,7 @@ h1 + .segmented { margin: 16px 0 4px; }
 /* ---- Player ---- */
 .watching { overflow: hidden; background: #000; }
 .watching .bar-top { display: none; }
-.player { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #000; overflow: hidden; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+.player { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: #000; overflow: hidden; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
 .player video { width: 100%; height: 100%; display: block; object-fit: contain; }
 .player.idle { cursor: none; }
 .shade { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #15100c; opacity: .55; }
@@ -326,6 +326,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
   .hero-info { grid-column: 1; grid-row: 1 / span 2; align-self: center; padding: 0; min-height: 0; min-width: 0; }
   .hero-info .display { font-size: 45px; font-size: clamp(40px, 4.2vw, 100px); }
   .volume { display: block; }
+  .fixed-volume .volume { display: none; }
 }
 @media (min-width: 1200px) {
   :root { --gutter: 48px; --card: 168px; }

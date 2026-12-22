@@ -268,7 +268,10 @@ export function watch(firstId) {
   function fullScreen() {
     if (fullElement()) return void (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     const ask = el.requestFullscreen || el.webkitRequestFullscreen;
-    if (!ask) { if (video.webkitEnterFullscreen) video.webkitEnterFullscreen(); return; }
+    // A browser can have the method and still refuse it to anything but a video.
+    const allowed = ask && (document.fullscreenEnabled || document.webkitFullscreenEnabled);
+    if (!allowed && video.webkitEnterFullscreen) return void video.webkitEnterFullscreen();
+    if (!ask) return;
     const p = ask.call(el);
     if (p && p.then) p.then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}), () => {});
   }
@@ -335,6 +338,15 @@ export function watch(firstId) {
   volume.addEventListener('change', () => store.setPref('volume', video.volume || 1));
   video.addEventListener('volumechange', paintVolume);
   paintVolume();
+  // An iPhone takes a new volume and drops it a moment later: only its buttons
+  // change it. Mute works everywhere.
+  let volumeWorks = true;
+  const probe = h('video');
+  probe.volume = 0.5;
+  setTimeout(() => {
+    volumeWorks = probe.volume === 0.5;
+    el.classList.toggle('fixed-volume', !volumeWorks);
+  }, 100);
 
   let offered = '';
   function offers() {
@@ -426,7 +438,7 @@ export function watch(firstId) {
     else if ((k === ' ' || k === 'Enter') && (hidden || tag !== 'BUTTON')) toggle();
     else if (k === 'ArrowLeft' && (hidden || tag !== 'BUTTON' || !document.body.classList.contains('tv')) && e.target !== volume) jump(-10);
     else if (k === 'ArrowRight' && (hidden || tag !== 'BUTTON' || !document.body.classList.contains('tv')) && e.target !== volume) jump(10);
-    else if ((k === 'ArrowUp' || k === 'ArrowDown') && !document.body.classList.contains('tv') && e.target !== volume) {
+    else if ((k === 'ArrowUp' || k === 'ArrowDown') && volumeWorks && !document.body.classList.contains('tv') && e.target !== volume) {
       video.muted = false;
       video.volume = Math.min(1, Math.max(0, video.volume + (k === 'ArrowUp' ? 0.05 : -0.05)));
       wake();
