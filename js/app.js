@@ -105,7 +105,8 @@ async function navigate() {
       history.replaceState(history.state, '', target);
       entry.shown = currentPath();
     };
-    page.retitle = () => { if (at === entry) document.title = page.title ? page.title + ' · ' + t2() : t2(); };
+    // Pages without a title of their own (home) keep both names, as in index.html.
+    page.retitle = () => { if (at === entry) document.title = page.title ? page.title + ' · ' + t2() : 'Cinemakom · سينماكم'; };
     kept.set(n, entry);
     if (kept.size > KEPT) {
       // The farthest from here goes first.
