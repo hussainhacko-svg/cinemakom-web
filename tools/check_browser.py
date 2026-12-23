@@ -175,10 +175,81 @@ def check_touch(browser, base, width, height, lang, insets):
         controls = page.locator(".player-bottom > *").evaluate_all(f"all => all.filter(e => e.offsetWidth).map({RECT})")
         assert all(apart(button, c) for c in controls), f"{offer} covers the bottom controls"
         assert apart(button, cue), f"{offer} covers the subtitles"
+        assert cue[0] >= left and cue[2] <= width - right, f"subtitles run under the {width}px screen's edge"
         assert button[2] <= width - right and button[3] <= height - bottom, f"{offer} is under the {width}px screen's edge"
+    # The seek bar follows a finger from anywhere on it, and an interrupted one changes nothing.
+    video.evaluate("v => { v.currentTime = 4; }")
+    page.wait_for_function("() => !document.querySelector('.player video').seeking")
+    bar = page.locator(".seekbar").bounding_box()
+    y = bar["y"] + bar["height"] / 2
+    for end in ["touchCancel", "touchEnd"]:
+        for kind, part in [("touchStart", 0.9), ("touchMove", 0.7), ("touchMove", 0.5)]:
+            cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": bar["x"] + bar["width"] * part, "y": y}]})
+        expect(page.locator(".preview")).to_have_class(re.compile(r"\bon\b"))
+        cdp.send("Input.dispatchTouchEvent", {"type": end, "touchPoints": []})
+        page.wait_for_timeout(200)
+        expect(page.locator(".preview")).not_to_have_class(re.compile(r"\bon\b"))
+        at = video.evaluate("v => v.currentTime / v.duration")
+        assert abs(at - (0.1 if end == "touchCancel" else 0.5)) < 0.02, f"{end} on the seek bar left the video at {at:.2f}"
     chips = page.locator(".player-chips select").evaluate_all(f"all => all.map({RECT})")
     assert all(c[0] >= left and c[2] <= width - right for c in chips), f"menus run off a {width}px screen"
     assert not errors, errors
+    context.close()
+
+
+# Volume changes that don't last, and page full screen that is there but refused.
+IPHONE = """
+  Object.defineProperty(HTMLMediaElement.prototype, 'volume', {
+    get() { return this.level === undefined ? 1 : this.level; },
+    set(v) { this.level = v; setTimeout(() => { this.level = undefined; }); }, configurable: true });
+  for (const name of ['fullscreenEnabled', 'webkitFullscreenEnabled'])
+    Object.defineProperty(Document.prototype, name, { get: () => false, configurable: true });
+  window.entered = 0;
+  HTMLVideoElement.prototype.webkitEnterFullscreen = function () {
+    if (!this.readyState) throw new DOMException('The object is in an invalid state.', 'InvalidStateError');
+    entered++;
+  };
+"""
+
+
+def check_volume_and_full_screen(browser, base, iphone):
+    context = browser.new_context(viewport={"width": 956, "height": 440})
+    context.add_init_script("localStorage.setItem('cinemakom.prefs', JSON.stringify({lang: 'en'}))")
+    if iphone:
+        context.add_init_script(IPHONE)
+    page = context.new_page()
+    page.route(re.compile(r"^https://"), play_route)
+    page.set_default_timeout(8000)
+    page.goto(base + "watch/1")
+    page.wait_for_function("() => { const v = document.querySelector('.player video'); return v && !v.paused && v.currentTime > 0.5; }")
+    video = page.locator(".player video")
+    slider = page.locator(".player .volume")
+    video.evaluate("v => { v.muted = true; }")
+    page.keyboard.press("ArrowDown")
+    if iphone:
+        expect(slider).to_be_hidden()
+        assert video.evaluate("v => v.muted"), "a volume key that can't work unmuted the video"
+    else:
+        expect(slider).to_be_visible()
+        assert video.evaluate("v => !v.muted && v.volume === 0.95"), "the volume key did nothing"
+    page.keyboard.press("f")
+    if iphone:
+        page.wait_for_function("() => entered === 1")
+        # Asked for before the video has loaded: it fills the screen once it can.
+        held = []
+        page.route(re.compile(r"/transcoddedFiles/"), lambda route: held.append(route))
+        page.goto(base + "watch/1")
+        expect(video).to_be_attached()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.keyboard.press("f")
+        page.wait_for_timeout(200)
+        assert held and page.evaluate("entered") == 0
+        play_route(held.pop())
+        page.wait_for_function("() => entered === 1")
+        assert not errors, errors
+    else:
+        page.wait_for_function("() => document.fullscreenElement && document.fullscreenElement.matches('.player')")
     context.close()
 
 
@@ -195,6 +266,9 @@ if __name__ == "__main__":
             check_touch(browser, base, 320, 568, "ar", (0, 0, 0, 0))
             check_touch(browser, base, 820, 1180, "en", (24, 0, 20, 0))
             print("ok   phone and tablet taps, offers, subtitles and menus")
+            check_volume_and_full_screen(browser, base, iphone=False)
+            check_volume_and_full_screen(browser, base, iphone=True)
+            print("ok   volume and full screen, with and without an iPhone's limits")
         finally:
             browser.close()
             server.shutdown()
