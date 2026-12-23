@@ -175,7 +175,22 @@ def check_touch(browser, base, width, height, lang, insets):
         controls = page.locator(".player-bottom > *").evaluate_all(f"all => all.filter(e => e.offsetWidth).map({RECT})")
         assert all(apart(button, c) for c in controls), f"{offer} covers the bottom controls"
         assert apart(button, cue), f"{offer} covers the subtitles"
+        assert cue[0] >= left and cue[2] <= width - right, f"subtitles run under the {width}px screen's edge"
         assert button[2] <= width - right and button[3] <= height - bottom, f"{offer} is under the {width}px screen's edge"
+    # The seek bar follows a finger from anywhere on it, and an interrupted one changes nothing.
+    video.evaluate("v => { v.currentTime = 4; }")
+    page.wait_for_function("() => !document.querySelector('.player video').seeking")
+    bar = page.locator(".seekbar").bounding_box()
+    y = bar["y"] + bar["height"] / 2
+    for end in ["touchCancel", "touchEnd"]:
+        for kind, part in [("touchStart", 0.9), ("touchMove", 0.7), ("touchMove", 0.5)]:
+            cdp.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": [{"x": bar["x"] + bar["width"] * part, "y": y}]})
+        expect(page.locator(".preview")).to_have_class(re.compile(r"\bon\b"))
+        cdp.send("Input.dispatchTouchEvent", {"type": end, "touchPoints": []})
+        page.wait_for_timeout(200)
+        expect(page.locator(".preview")).not_to_have_class(re.compile(r"\bon\b"))
+        at = video.evaluate("v => v.currentTime / v.duration")
+        assert abs(at - (0.1 if end == "touchCancel" else 0.5)) < 0.02, f"{end} on the seek bar left the video at {at:.2f}"
     chips = page.locator(".player-chips select").evaluate_all(f"all => all.map({RECT})")
     assert all(c[0] >= left and c[2] <= width - right for c in chips), f"menus run off a {width}px screen"
     assert not errors, errors
@@ -190,7 +205,10 @@ IPHONE = """
   for (const name of ['fullscreenEnabled', 'webkitFullscreenEnabled'])
     Object.defineProperty(Document.prototype, name, { get: () => false, configurable: true });
   window.entered = 0;
-  HTMLVideoElement.prototype.webkitEnterFullscreen = () => { entered++; };
+  HTMLVideoElement.prototype.webkitEnterFullscreen = function () {
+    if (!this.readyState) throw new DOMException('The object is in an invalid state.', 'InvalidStateError');
+    entered++;
+  };
 """
 
 
@@ -217,6 +235,19 @@ def check_volume_and_full_screen(browser, base, iphone):
     page.keyboard.press("f")
     if iphone:
         page.wait_for_function("() => entered === 1")
+        # Asked for before the video has loaded: it fills the screen once it can.
+        held = []
+        page.route(re.compile(r"/transcoddedFiles/"), lambda route: held.append(route))
+        page.goto(base + "watch/1")
+        expect(video).to_be_attached()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.keyboard.press("f")
+        page.wait_for_timeout(200)
+        assert held and page.evaluate("entered") == 0
+        play_route(held.pop())
+        page.wait_for_function("() => entered === 1")
+        assert not errors, errors
     else:
         page.wait_for_function("() => document.fullscreenElement && document.fullscreenElement.matches('.player')")
     context.close()

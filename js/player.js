@@ -270,10 +270,17 @@ export function watch(firstId) {
     const ask = el.requestFullscreen || el.webkitRequestFullscreen;
     // A browser can have the method and still refuse it to anything but a video.
     const allowed = ask && (document.fullscreenEnabled || document.webkitFullscreenEnabled);
-    if (!allowed && video.webkitEnterFullscreen) return void video.webkitEnterFullscreen();
+    if (!allowed && video.webkitEnterFullscreen) return void videoFullScreen();
     if (!ask) return;
     const p = ask.call(el);
     if (p && p.then) p.then(() => screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape').catch(() => {}), () => {});
+  }
+  // The video's own full screen throws until the video has loaded.
+  let fullOnLoad = false;
+  function videoFullScreen() {
+    fullOnLoad = !video.readyState;
+    if (fullOnLoad) return;
+    try { video.webkitEnterFullscreen(); } catch (e) { /* refused: stay in the page */ }
   }
   function wake() {
     el.classList.remove('idle');
@@ -326,8 +333,29 @@ export function watch(firstId) {
     showPreview(e.clientX - r.left, Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * video.duration);
   });
   bar.addEventListener('mouseleave', () => preview.classList.remove('on'));
-  seek.addEventListener('input', () => { dragging = true; previewAt(Number(seek.value)); paint(); wake(); });
-  seek.addEventListener('change', () => { dragging = false; preview.classList.remove('on'); seekTo(Number(seek.value)); });
+  const slide = () => { dragging = true; previewAt(Number(seek.value)); paint(); wake(); };
+  const letGo = () => { dragging = false; preview.classList.remove('on'); };
+  seek.addEventListener('input', slide);
+  seek.addEventListener('change', () => { letGo(); seekTo(Number(seek.value)); });
+  // Safari on iPhone and iPad drags a range input only by its thumb. Here a
+  // finger can start anywhere on the bar.
+  const finger = e => {
+    if (!(video.duration > 0) || !e.cancelable) return;
+    e.preventDefault();
+    const r = bar.getBoundingClientRect();
+    seek.value = Math.min(1, Math.max(0, (e.targetTouches[0].clientX - r.left) / r.width)) * video.duration;
+    slide();
+  };
+  seek.addEventListener('touchstart', finger, { passive: false });
+  seek.addEventListener('touchmove', finger, { passive: false });
+  seek.addEventListener('touchend', e => {
+    if (!dragging || e.targetTouches.length) return;
+    if (e.cancelable) e.preventDefault(); // no click after it, which would seek again
+    letGo();
+    seekTo(Number(seek.value));
+  });
+  // The system took the touch (a call, a gesture of its own): stay where we were.
+  seek.addEventListener('touchcancel', () => { letGo(); paint(); wake(); });
 
   video.volume = store.pref('volume');
   const paintVolume = () => {
@@ -368,6 +396,7 @@ export function watch(firstId) {
     seek.max = video.duration;
     if (resumeTo) video.currentTime = Math.min(resumeTo, video.duration - 1);
     paint();
+    if (fullOnLoad) videoFullScreen();
   });
   on('timeupdate', () => {
     if (!video.seeking && !video.paused) { el.classList.remove('loading'); clearTimeout(watchdog); }

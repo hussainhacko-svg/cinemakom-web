@@ -246,6 +246,12 @@ h1 + .segmented { margin: 16px 0 4px; }
 .shade, .player-top, .player-mid, .player-bottom { transition: opacity .15s; }
 .idle .shade, .idle .player-top, .idle .player-mid, .idle .player-bottom { opacity: 0; pointer-events: none; }
 .player-top { top: 0; padding: 12px 16px; padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 12px calc(16px + env(safe-area-inset-left, 0px)); flex-wrap: wrap; }
+/* In full screen, Safari on iPhone and iPad puts its own buttons in the top left
+   corner, over Back and the title. Its inset is above zero only then: the
+   header starts to the right of them. */
+@supports (padding: max(0px, min(1px, 2px))) {
+  .player-top { --beside: min(136px, calc(99 * env(fullscreen-inset-top, 0px))); padding-left: calc(16px + var(--beside) + env(safe-area-inset-left, 0px)); }
+}
 .player-title { flex: 1 1 120px; min-width: 0; margin: 0 8px; }
 .player-title b, .player-title small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 [dir=rtl] .player-title b { text-align: right; } [dir=ltr] .player-title b { text-align: left; }
@@ -281,6 +287,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .offer .btn { background-color: var(--night); }
 .offer .btn.primary { background-color: var(--fill); }
 .cues { position: absolute; z-index: 1; left: 4%; right: 4%; bottom: 5%; bottom: max(5%, calc(8px + env(safe-area-inset-bottom, 0px))); text-align: center; pointer-events: none; font-weight: 600; line-height: 1.4; font-size: 20px; font-size: clamp(16px, 3.2vmax, 48px); color: #fff; text-shadow: 0 0 3px #000, 0 1px 3px #000, 0 0 6px #000; }
+@supports (left: max(4%, 0px)) { .cues { left: max(4%, calc(8px + env(safe-area-inset-left, 0px))); right: max(4%, calc(8px + env(safe-area-inset-right, 0px))); } }
 .cues.size-small { font-size: 16px; font-size: clamp(13px, 2.5vmax, 38px); }
 .cues.size-large { font-size: 26px; font-size: clamp(20px, 4vmax, 62px); }
 .cues p { white-space: pre-line; }
@@ -339,7 +346,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 @media (max-width: 480px) {
   .player-mid { top: 48%; } .time { min-width: 38px; font-size: 12px; } .seekbar { margin: 0 8px; } .player-bottom { padding-left: 8px; padding-right: 8px; }
   .player-bottom .ctl { width: 40px; }
-  .player-chips { order: 3; flex: 1 0 100%; flex-wrap: wrap; justify-content: center; margin-top: 4px; }
+  .player-chips { order: 3; flex: 1 0 100%; flex-basis: calc(100% + var(--beside, 0px)); flex-wrap: wrap; justify-content: center; margin-top: 4px; margin-left: calc(-1 * var(--beside, 0px)); }
   .player-chips .chip { margin: 4px; }
 }
 @media (max-height: 430px) {
