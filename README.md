@@ -24,7 +24,9 @@ Browse Cinemana, find a movie or series, and pick up where you left off in a bro
 4. Press **Play** or select an episode. Use the player to change speed, quality, or subtitles. **Skip intro** and **Next episode** appear when available.
 5. Return to **Continue watching** on Home or in Library to resume. You can also mark a title as watched or clear its progress.
 
-In **Settings**, choose automatic quality or a preferred resolution, set subtitles to Arabic, English, or off, and adjust their size. Available resolutions and subtitle tracks vary by video.
+In **Settings**, choose automatic quality or a preferred resolution, set subtitles to Arabic, English, or off, and pick their size, color, background, and position. You can also skip intros automatically and set how far a skip goes. Available resolutions and subtitle tracks vary by video.
+
+The player's subtitle menu has the same looks, plus **Sync** for lines that come early or late and **Direction** for Arabic files that still read wrong. **Screen fit** shows the whole picture, fills the screen by cropping it, or stretches it.
 
 ## Keyboard controls
 
@@ -32,7 +34,7 @@ In **Settings**, choose automatic quality or a preferred resolution, set subtitl
 | --- | --- |
 | `/` | Open Search while browsing outside a text field |
 | `K` | Play or pause |
-| `←` / `→` | Jump back or forward 10 seconds |
+| `←` / `→` | Jump back or forward by the skip length in Settings (10 seconds at first) |
 | `↑` / `↓` | Raise or lower desktop volume by 5% |
 | `M` | Mute or unmute |
 | `F` | Toggle full screen |
@@ -61,11 +63,11 @@ Try opening [a search for Batman](http://localhost:8080/search?q=Batman) directl
 
 The browser requests catalog data, artwork, subtitles, and streams directly from Cinemana and its delivery servers. The static host serves the website files. Cinemakom has no account system or analytics.
 
-- **Browser storage** keeps preferences, favorites, the last 10 saved searches, and up to 600 watch progress records. These stay in the current browser profile and site. A local copy and the hosted site have separate libraries.
+- **Browser storage** keeps preferences, favorites, the last 10 saved searches, and up to 600 watch progress records. The subtitle language and direction picked for a title, and the sync of each video's subtitles, are kept too, up to 600 of each. These stay in the current browser profile and site. A local copy and the hosted site have separate libraries.
 - **Clearing site data** removes those records. If storage is unavailable, changes may last only for the current visit.
 - **The service worker** caches the interface, fonts, and icons. Watching videos still requires a connection to Cinemana.
 
-The web version omits downloads, styled ASS Arabic subtitles, subtitle timing adjustments, and the native app's **New episodes** row. It has no ratings or content filtering.
+The web version omits downloads, styled ASS Arabic subtitles, and the native app's **New episodes** row. It has no ratings or content filtering.
 
 ## Development
 
@@ -75,9 +77,18 @@ The web version omits downloads, styled ASS Arabic subtitles, subtitle timing ad
 | [js/app.js](js/app.js) | Startup, routing, browser history, and TV navigation |
 | [js/pages.js](js/pages.js), [js/ui.js](js/ui.js) | Screens, cards, lists, and shared controls |
 | [js/api.js](js/api.js), [js/parse.js](js/parse.js) | Cinemana requests, response parsing, and subtitle conversion |
-| [js/player.js](js/player.js) | Video playback, controls, and media keys, loaded on first playback |
+| [js/player.js](js/player.js), [js/subtitle_panel.js](js/subtitle_panel.js) | Video playback, controls, media keys, and the subtitle menu, loaded on first playback |
+| [js/subtitles.js](js/subtitles.js) | The rules for subtitle direction, sync, and placement |
 | [js/store.js](js/store.js), [js/i18n.js](js/i18n.js) | Local storage and bilingual interface text |
 | [manifest.webmanifest](manifest.webmanifest), [sw.js](sw.js) | App metadata and cached site files |
+
+### Subtitle rules
+
+These need only Node.js 20 or later, and no network.
+
+```sh
+node --test tools/test_subtitles.mjs
+```
 
 ### Browser checks
 
@@ -86,6 +97,7 @@ With Google Chrome installed, run these commands from the repository root. The t
 ```sh
 python -m pip install playwright
 python tools/check_browser.py
+python tools/check_browser.py sync   # only the checks whose names include "sync"
 ```
 
 The checks cover language focus, delayed navigation, search filters and scroll position, browser history, direct links, old bookmarks, and player cleanup. They also play a short clip on emulated phones and tablets, with iPhone and iPad safe areas, to check taps on the player and that Skip intro, Next episode, subtitles, and the menus stay clear of each other and of the screen edges. The safe-area emulation needs a recent Chrome.

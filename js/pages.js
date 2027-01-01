@@ -2,6 +2,7 @@ import * as api from './api.js';
 import * as store from './store.js';
 import {
   t, local, meta, length, minutesLeft, episodeName, seasonCount, titleCount, isArabic,
+  subtitleOptions, seconds,
 } from './i18n.js';
 import {
   h, add, clear, icon, img, card, row, lazyRow, grid, header, scroller, fill, select, segmented, chip, joined, display, note, dir, loader, errorBox,
@@ -175,11 +176,19 @@ export function list(key) {
   return { el: h('div', { class: 'page' }, heading(t(key)), g), title: t(key), destroy: g.stop };
 }
 export function group(groupId) {
-  const g = grid(p => api.group(groupId, p));
+  const all = api.groups(lang());
+  // Cinemana says some groups have pages and then sends none: the titles Home
+  // has are the list then.
+  const g = grid(async p => {
+    const items = await api.group(groupId, p);
+    if (items.length || p) return items;
+    const known = (await all.catch(() => [])).find(x => x.id === groupId);
+    return known ? known.items : items;
+  });
   const top = h('div', {}, heading(' '));
   const page = { el: h('div', { class: 'page' }, top, g), title: '', destroy: g.stop };
-  api.groups(lang()).then(all => {
-    const found = all.find(x => x.id === groupId);
+  all.then(list => {
+    const found = list.find(x => x.id === groupId);
     if (found) { page.title = found.title; page.retitle(); clear(top).appendChild(heading(found.title)); }
   }, () => {});
   return page;
@@ -467,7 +476,12 @@ export function settings() {
       h('h2', {}, t('playback')), h('div', { class: 'settings-group' },
         setting(t('defaultQuality'), 'quality', [['auto', t('auto')]].concat([2160, 1080, 720, 480, 360, 240].map(q => [String(q), q === 2160 ? '4K' : q + 'p']))),
         setting(t('defaultSubtitles'), 'subtitles', ['ar', 'en', 'off'].map(x => [x, t(x)])),
-        setting(t('subtitleSize'), 'subtitleSize', ['small', 'medium', 'large'].map(x => [x, t(x)]))),
+        setting(t('subtitleSize'), 'subtitleSize', subtitleOptions.size()),
+        setting(t('subtitleColor'), 'subtitleColor', subtitleOptions.color()),
+        setting(t('subtitleBackground'), 'subtitleBackground', subtitleOptions.background()),
+        setting(t('subtitlePosition'), 'subtitlePosition', subtitleOptions.position()),
+        setting(t('skipIntros'), 'skipIntros', [['off', t('notOn')], ['on', t('on')]]),
+        setting(t('skipLength'), 'skipLength', [5, 10, 15, 20, 30, 60].map(n => [String(n), seconds(n)]))),
       note(t('storedHere'))),
   };
 }

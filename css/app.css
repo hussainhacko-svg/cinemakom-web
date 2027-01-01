@@ -85,7 +85,7 @@ main { display: block; min-height: 100vh; }
 .message { max-width: 480px; margin: 0 auto; padding: 40px 20px; text-align: center; color: var(--soft); }
 .message h2 { font-size: 20px; line-height: 1.4; color: var(--cream); }
 .message .btn { margin-top: 16px; }
-.toast { position: fixed; z-index: 20; left: 50%; bottom: 100px; transform: translateX(-50%); width: max-content; max-width: 90%; background: var(--raised); border: 1px solid var(--strong); border-radius: 12px; padding: 10px 16px; font-size: 14px; text-align: center; }
+.toast { position: fixed; z-index: 20; left: 50%; bottom: 100px; transform: translateX(-50%); width: max-content; max-width: 90%; background: var(--raised); border: 1px solid var(--strong); border-radius: 12px; padding: 10px 16px; font-size: 14px; text-align: center; white-space: pre-line; }
 
 /* ---- Buttons ---- */
 .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 18px; border: 1px solid var(--strong); border-radius: 24px; font-size: 14px; line-height: 1.2; font-weight: 600; transition: background-color .15s, border-color .15s; }
@@ -290,10 +290,26 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 @supports (left: max(4%, 0px)) { .cues { left: max(4%, calc(8px + env(safe-area-inset-left, 0px))); right: max(4%, calc(8px + env(safe-area-inset-right, 0px))); } }
 .cues.size-small { font-size: 16px; font-size: clamp(13px, 2.5vmax, 38px); }
 .cues.size-large { font-size: 26px; font-size: clamp(20px, 4vmax, 62px); }
-.cues p { white-space: pre-line; }
-.player:not(.idle) .cues { bottom: 80px; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); }
-/* Above Skip intro and Next episode while one is offered. */
-.player.offering .cues { bottom: 132px; bottom: calc(132px + env(safe-area-inset-bottom, 0px)); }
+.cues.size-xsmall { font-size: 13px; font-size: clamp(11px, 2vmax, 30px); }
+.cues.size-xlarge { font-size: 32px; font-size: clamp(25px, 5vmax, 76px); }
+.cues.color-yellow { color: #ffe14d; } .cues.color-blue { color: #8fd8ff; } .cues.color-green { color: #9df08a; }
+.cues.at-low { bottom: 2%; bottom: max(2%, calc(8px + env(safe-area-inset-bottom, 0px))); }
+.cues.at-high { bottom: 20%; bottom: var(--high, 20%); }
+/* Each line in its own direction, set by the mark it starts with. */
+.cues p > span { white-space: pre-line; unicode-bidi: plaintext; }
+.cues.box { text-shadow: none; }
+.cues.box p > span { display: inline-block; padding: .1em .4em; border-radius: 6px; background: #15100c; background: rgba(21, 16, 12, .8); }
+/* The subtitle menu. What is outside it only closes it. */
+.menu-open .player-top, .menu-open .player-mid, .menu-open .player-bottom, .menu-open .offer { pointer-events: none; }
+.sub-panel { position: absolute; z-index: 3; top: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); width: 340px; max-width: calc(100% - 24px); max-width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); max-height: calc(100% - 24px); max-height: calc(100% - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--raised); border: 1px solid var(--strong); border-radius: 16px; padding: 4px 8px 8px 16px; font-size: 15px; }
+[dir=rtl] .sub-panel { right: auto; left: 12px; left: calc(12px + env(safe-area-inset-left, 0px)); padding: 4px 16px 8px 8px; }
+.sub-head, .sub-row, .sub-steps { display: flex; align-items: center; justify-content: space-between; }
+.sub-row { min-height: 50px; }
+.sub-row[hidden] { display: none; }
+.sub-panel .select { background-color: transparent; border-color: var(--strong); margin-inline-start: 12px; min-width: 0; }
+.sub-steps output { min-width: 84px; text-align: center; font-variant-numeric: tabular-nums; }
+.sub-steps .ctl { font-size: 22px; touch-action: manipulation; }
+.sub-panel :disabled { opacity: .4; }
 .failure { position: absolute; top: 50%; left: 0; right: 0; transform: translateY(-50%); pointer-events: none; }
 .failure > * { pointer-events: auto; background: var(--night); border-radius: 16px; padding: 24px; }
 .failure:not(:empty) ~ *, .player .failure:empty { pointer-events: none; }
@@ -347,12 +363,11 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
   .player-mid { top: 48%; } .time { min-width: 38px; font-size: 12px; } .seekbar { margin: 0 8px; } .player-bottom { padding-left: 8px; padding-right: 8px; }
   .player-bottom .ctl { width: 40px; }
   .player-chips { order: 3; flex: 1 0 100%; flex-basis: calc(100% + var(--beside, 0px)); flex-wrap: wrap; justify-content: center; margin-top: 4px; margin-left: calc(-1 * var(--beside, 0px)); }
-  .player-chips .chip { margin: 4px; }
+  .player-chips .chip { margin: 4px 1px; padding: 4px 19px 4px 8px; background-position: right 5px center; background-size: 12px; font-size: 13px; }
+  [dir=rtl] .player-chips .chip { padding: 4px 8px 4px 19px; background-position: left 5px center; }
 }
 @media (max-height: 430px) {
-  .player:not(.idle) .cues { bottom: 64px; bottom: calc(64px + env(safe-area-inset-bottom, 0px)); }
   .offer { bottom: 60px; bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
-  .player.offering .cues { bottom: 116px; bottom: calc(116px + env(safe-area-inset-bottom, 0px)); }
 }
 
 /* A mouse: hover looks, and arrows on rows. */

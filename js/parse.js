@@ -124,11 +124,13 @@ const people = (list, role) => (Array.isArray(list) ? list : []).map(p => ({
 })).filter(p => p.id && p.name);
 
 function subtitles(m) {
+  const styled = {}; // languages with an ASS track, which this site can't show
   const best = {}; // one plain track per language, vtt before srt
   const add = (lang, url, format) => {
     if (!url || !lang) return;
     const path = url.split('?')[0].toLowerCase();
     const f = format || (/\.vtt$/.test(path) ? 'vtt' : /\.srt$/.test(path) ? 'srt' : '');
+    if (f === 'ass' || f === 'ssa' || /\.(ass|ssa)$/.test(path)) styled[lang] = 1;
     if (f !== 'vtt' && f !== 'srt') return;
     if (!best[lang] || (best[lang].format === 'srt' && f === 'vtt')) best[lang] = { lang, url, format: f };
   };
@@ -138,25 +140,28 @@ function subtitles(m) {
   }
   if (!best.ar) add('ar', image(m.arTranslationFilePath));
   if (!best.en) add('en', image(m.enTranslationFilePath));
-  return ['ar', 'en'].filter(l => best[l]).map(l => best[l]);
+  return {
+    subtitles: ['ar', 'en'].filter(l => best[l]).map(l => best[l]),
+    styledOnly: ['ar', 'en'].filter(l => styled[l] && !best[l]),
+  };
 }
 
 export function details(json) {
   const it = item(json);
   if (!it) return null;
   const trailer = /(?:v=|youtu\.be\/|embed\/)([\w-]{11})/.exec(text(json.trailer));
-  const lang = names(json.videoLanguages)[0];
-  return Object.assign(it, {
+  const spoken = names(json.videoLanguages);
+  return Object.assign(it, subtitles(json), {
     enText: text(json.en_content), arText: text(json.ar_content),
     cast: people(json.actorsInfo, 'actor'),
     directors: people(json.directorsInfo, 'director'),
     writers: people(json.writersInfo, 'writer'),
-    audio: lang || null,
+    audio: spoken[0] || null,
+    spoken: spoken.map(l => l.en || l.ar),
     trailer: trailer ? trailer[1] : '',
     intros: (Array.isArray(json.introSkipping) ? json.introSkipping : [])
       .map(r => ({ start: num(r && r.start), end: num(r && r.end) }))
       .filter(r => r.end > r.start),
-    subtitles: subtitles(json),
   });
 }
 
