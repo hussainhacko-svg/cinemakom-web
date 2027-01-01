@@ -3,6 +3,8 @@
 import * as api from './api.js';
 import * as store from './store.js';
 import { pickQuality } from './parse.js';
+import { writtenDirection, prepareCue, shifted, missingSubtitle, placeCues } from './subtitles.js';
+import { subtitlePanel } from './subtitle_panel.js';
 import { t, local, episodeName } from './i18n.js';
 import { h, add, clear, icon, loader, select, toast, errorBox } from './ui.js';
 
@@ -27,7 +29,7 @@ function wantedHeight() {
 export function watch(firstId) {
   // No crossorigin attribute: the CDN's redirect has no CORS header.
   const video = h('video', { playsinline: true, 'webkit-playsinline': true, preload: 'auto' });
-  const cues = h('div', { class: 'cues size-' + store.pref('subtitleSize'), 'aria-hidden': 'true' });
+  const cues = h('div', { class: 'cues', 'aria-hidden': 'true' });
   const busy = h('div', { class: 'player-busy' }, loader());
   const heading = h('div', { class: 'player-title' });
   const chips = h('div', { class: 'player-chips' });
@@ -43,6 +45,7 @@ export function watch(firstId) {
   const preview = h('div', { class: 'preview' }, h('i'), h('span'));
   const bar = h('div', { class: 'seekbar' }, buffered, played, seek, preview);
   const now = h('span', { class: 'time' }, '0:00'), left = h('span', { class: 'time' });
+  const bottomBar = h('div', { class: 'player-bottom', dir: 'ltr' }, now, bar, left, muteButton, volume, nextButton, button('full', 'fullScreen', () => fullScreen()));
   const el = h('div', { class: 'player', tabindex: -1 },
     video, cues, busy,
     h('div', { class: 'shade' }),
@@ -50,7 +53,7 @@ export function watch(firstId) {
     h('div', { class: 'player-mid', dir: 'ltr' },
       h('button', { class: 'ctl ten', 'aria-label': t('back10'), onclick: () => jump(-10) }, '−10'), playButton,
       h('button', { class: 'ctl ten', 'aria-label': t('forward10'), onclick: () => jump(10) }, '+10')),
-    h('div', { class: 'player-bottom', dir: 'ltr' }, now, bar, left, muteButton, volume, nextButton, button('full', 'fullScreen', () => fullScreen())),
+    bottomBar,
     offer, failure);
 
   const page = { el, title: '', keep: false };
@@ -59,6 +62,8 @@ export function watch(firstId) {
   let sources = [], source = null, plan = [], wanted = wantedHeight(), auto = store.pref('quality') === 'auto';
   let resumeTo = 0, shouldPlay = true, savedAt = 0, steadyFrom = 0, stalls = [], watchdog, hideTimer;
   let subtitle = store.pref('subtitles'), textTrack = null, trackEl = null, blob = '', sheets = null;
+  let fit = 'fit', missingSaid = '';
+  const step = Number(store.pref('skipLength')), skipsIntros = store.pref('skipIntros') === 'on';
 
   // ---- Opening a video ----
 
@@ -68,7 +73,11 @@ export function watch(firstId) {
     id = videoId;
     info = episode = next = null;
     sheets = null;
+    kept.clear();
+    lastAt = 0;
+    closePanel(false);
     clear(offer); clear(failure);
+    offers();
     setSubtitle(null);
     el.classList.add('loading');
     wake();
@@ -81,8 +90,24 @@ export function watch(firstId) {
       sources = found;
       const row = store.progress(videoId);
       resumeTo = store.resumeAt(row);
-      if (resumeTo) toast(t('resuming', clock(resumeTo)), el);
       show = info;
+      const notes = [];
+      const intro = introToSkip(resumeTo, info ? info.duration : 0);
+      if (intro) { // never loaded, so the video buffers once
+        kept.add(intro);
+        resumeTo = intro.end;
+      } else if (resumeTo) notes.push(t('resuming', clock(resumeTo)));
+      if (info) {
+        subtitle = store.subtitleChoice(info.titleId).track || store.pref('subtitles');
+        const tracks = info.subtitles.map(s => s.lang);
+        const missing = missingSubtitle({ tracks, wanted: subtitle, spoken: info.spoken, styled: info.styledOnly });
+        // Said once for a series.
+        if (missing && missing !== missingSaid) {
+          missingSaid = missing;
+          notes.push(tracks.length ? t('subtitleMissing', t(missing), tracks.map(l => t(l)).join(t('comma'))) : t('noSubtitles'));
+        }
+      }
+      if (notes.length) toast(notes.join('\n'), el);
       draw();
       use(pickQuality(sources, wanted));
       pickSubtitle(subtitle);
@@ -113,15 +138,21 @@ export function watch(firstId) {
     clear(chips);
     const tracks = info ? info.subtitles : [];
     add(chips, [
-      tracks.length > 0 && select(t('subtitles'), tracks.map(s => [s.lang, t(s.lang)]).concat([['off', t('off')]]),
-        tracks.some(s => s.lang === subtitle) ? subtitle : 'off', v => { subtitle = v; pickSubtitle(v); }, 'chip'),
+      tracks.length > 0 && h('button', {
+        class: 'chip sub-button', 'aria-haspopup': 'dialog', 'aria-label': t('subtitles') + ': ' + t(shownLanguage()), title: t('subtitles'), onclick: openPanel,
+      }, t(shownLanguage())),
       source && select(t('quality'), sources.map(s => [String(s.height), qualityName(s.height)]), String(source.height), v => {
         auto = false;
         wanted = Number(v);
         resumeTo = video.currentTime || resumeTo;
         use(pickQuality(sources, wanted));
       }, 'chip'),
-      select(t('speed'), ['0.5', '0.75', '1', '1.25', '1.5', '2'].map(s => [s, s + '×']), String(video.playbackRate), v => { video.playbackRate = video.defaultPlaybackRate = Number(v); }, 'chip')]);
+      select(t('speed'), ['0.5', '0.75', '1', '1.25', '1.5', '2'].map(s => [s, s + '×']), String(video.playbackRate), v => { video.playbackRate = video.defaultPlaybackRate = Number(v); }, 'chip'),
+      select(t('screenFit'), ['fit', 'fill', 'stretch'].map(f => [f, t(f)]), fit, v => {
+        fit = v;
+        video.style.objectFit = { fit: 'contain', fill: 'cover', stretch: 'fill' }[v];
+        place();
+      }, 'chip')]);
     nextButton.hidden = !next;
     if ('mediaSession' in navigator && typeof MediaMetadata === 'function') {
       navigator.mediaSession.metadata = new MediaMetadata({
@@ -208,38 +239,156 @@ export function watch(firstId) {
   // ---- Subtitles: the browser times them, we draw them (the same on every
   // device). In an iPhone's own full screen the system draws them. ----
 
+  let written = null, delay = 0, direction = 'auto';
+  let lines = []; // every cue as the file has it: { cue, start, end, text, out }
+
   function setSubtitle(text) {
     if (trackEl) { trackEl.remove(); trackEl = null; }
     if (blob) { URL.revokeObjectURL(blob); blob = ''; }
     textTrack = null;
+    lines = [];
     clear(cues);
     if (!text) return;
+    written = writtenDirection(text);
     blob = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
     trackEl = h('track', { kind: 'subtitles', src: blob, srclang: subtitle, label: t(subtitle) });
     video.appendChild(trackEl);
     textTrack = trackEl.track;
-    textTrack.mode = video.webkitDisplayingFullscreen ? 'showing' : 'hidden';
     const mine = textTrack;
-    mine.addEventListener('cuechange', () => { if (mine === textTrack) drawCues(); });
+    trackEl.addEventListener('load', () => {
+      if (mine !== textTrack) return;
+      lines = Array.from(mine.cues, cue => ({ cue, start: cue.startTime, end: cue.endTime, text: cue.text, out: false }));
+      applyCues();
+    });
+    mine.addEventListener('cuechange', () => { if (mine === textTrack && lines.length) drawCues(Array.from(mine.activeCues || [])); });
+    textTrack.mode = video.webkitDisplayingFullscreen ? 'showing' : 'hidden';
   }
-  function drawCues() {
-    clear(cues);
-    const active = textTrack && textTrack.activeCues;
-    for (let i = 0; active && i < active.length; i++) {
-      cues.appendChild(h('p', { dir: 'auto' }, active[i].getCueAsHTML ? active[i].getCueAsHTML() : active[i].text));
+  // The delay and the direction go into the browser's own cues, always worked
+  // out from the file's, so the iPhone's system player has them too.
+  function applyCues() {
+    for (const line of lines) {
+      const { cue } = line, at = shifted(line.start, line.end, delay);
+      if (at) {
+        if (cue.startTime !== at.start) cue.startTime = at.start;
+        if (cue.endTime !== at.end) cue.endTime = at.end;
+        if (line.as !== direction) { // the slow part, so not at every step of Sync
+          line.as = direction;
+          cue.text = prepareCue(line.text, written, direction);
+        }
+      }
+      if (at && line.out) textTrack.addCue(cue);
+      if (!at && !line.out) textTrack.removeCue(cue);
+      line.out = !at;
     }
+    redrawCues();
+  }
+  // The browser may not look at its cues again while the video is paused.
+  function redrawCues() {
+    const at = video.currentTime;
+    drawCues(lines.filter(l => !l.out && l.cue.startTime <= at && at < l.cue.endTime).map(l => l.cue));
+  }
+  function drawCues(active) {
+    clear(cues);
+    for (const cue of active) cues.appendChild(h('p', {}, h('span', {}, cue.getCueAsHTML ? cue.getCueAsHTML() : cue.text)));
   }
   async function pickSubtitle(lang) {
     const mine = turn;
     const track = info && info.subtitles.find(s => s.lang === lang);
     setSubtitle(null);
     if (!track) return;
+    delay = store.subtitleDelay(id, lang);
+    direction = store.subtitleChoice(info.titleId).directions[lang] || 'auto';
     try {
       const text = await api.subtitleText(track);
       if (!dead && mine === turn && subtitle === lang) setSubtitle(text);
     } catch (e) {
       if (!dead && mine === turn) toast(t('subtitlesFailed'), el);
     }
+  }
+
+  // How the lines look, and where they sit: clear of the controls and of what
+  // is on offer.
+  function styleCues() {
+    const box = store.pref('subtitleBackground') === 'box';
+    cues.className = `cues size-${store.pref('subtitleSize')} color-${store.pref('subtitleColor')}${box ? ' box' : ''} at-${store.pref('subtitlePosition')}`;
+    place();
+  }
+  function place() {
+    const all = el.getBoundingClientRect();
+    if (!all.height) return;
+    const shape = fit === 'fit' && video.videoHeight ? video.videoWidth / video.videoHeight : 0;
+    const picture = shape ? Math.min(all.height, all.width / shape) : all.height;
+    cues.style.setProperty('--high', (all.height - picture) / 2 + picture * 0.2 + 'px');
+    cues.style.bottom = cues.style.fontSize = cues.style.right = '';
+    const shown = !el.classList.contains('idle'), offered = offer.firstChild && offer.getBoundingClientRect();
+    if (!shown && !offered) return;
+    const up = y => all.bottom - y;
+    const own = getComputedStyle(cues), font = parseFloat(own.fontSize);
+    const above = floor => placeCues({
+      base: parseFloat(own.bottom), floor, font, box: cues.classList.contains('box'),
+      ceiling: shown ? up(playButton.getBoundingClientRect().bottom) - 8 : Infinity,
+    });
+    const overBar = () => up(bottomBar.getBoundingClientRect().top) + (all.height > 430 ? 12 : 4);
+    let to = above(offered ? up(offered.top) + 12 : overBar());
+    // A phone held sideways has no room between the play button and an offer:
+    // the lines go beside the offer, which is always on the right.
+    if (offered && !to.fits) {
+      to = above(overBar());
+      cues.style.right = all.right - offered.left + 12 + 'px';
+    }
+    cues.style.bottom = to.bottom + 'px';
+    if (to.font !== font) cues.style.fontSize = to.font + 'px';
+  }
+
+  // ---- The subtitle menu ----
+
+  let panel = null;
+  const shownLanguage = () => (info && info.subtitles.some(s => s.lang === subtitle) ? subtitle : 'off');
+  function openPanel() {
+    panel = subtitlePanel({
+      languages: info.subtitles.map(s => s.lang),
+      language: shownLanguage, delay: () => delay, direction: () => direction,
+      onLanguage(lang) {
+        subtitle = lang;
+        store.saveSubtitleChoice(info.titleId, { track: lang });
+        pickSubtitle(lang);
+        draw();
+      },
+      onLook: styleCues,
+      onDelay(tenths) {
+        store.saveSubtitleDelay(id, subtitle, tenths);
+        delay = store.subtitleDelay(id, subtitle);
+        applyCues();
+      },
+      onDirection(to) {
+        direction = to;
+        store.saveSubtitleChoice(info.titleId, { direction: [subtitle, to] });
+        applyCues();
+      },
+      onClose: () => closePanel(true),
+    });
+    el.appendChild(panel);
+    panel.querySelector('select').focus();
+    wake();
+  }
+  function closePanel(refocus) {
+    if (!panel) return;
+    panel.remove();
+    panel = null;
+    const button = chips.querySelector('.sub-button');
+    if (refocus && button) button.focus();
+    wake();
+  }
+  // Keys while the menu is open: Back and Esc close it, Tab stays in it.
+  function panelKey(e) {
+    if (e.key === 'Escape' || e.keyCode === 10009 || e.keyCode === 461) closePanel(true);
+    else if (e.key === 'Tab') {
+      const all = [...panel.querySelectorAll('button, select')].filter(x => !x.disabled && x.offsetWidth);
+      const i = all.indexOf(document.activeElement);
+      all[(i + (e.shiftKey ? all.length - 1 : 1)) % all.length].focus();
+    } else return;
+    e.preventDefault();
+    e.stopPropagation();
   }
 
   // ---- Controls ----
@@ -251,6 +400,8 @@ export function watch(firstId) {
   function jump(by) { seekTo(video.currentTime + by); }
   function seekTo(s) {
     if (!(video.duration > 0)) return;
+    const intro = s > video.currentTime && introToSkip(s, video.duration);
+    if (intro) { kept.add(intro); s = intro.end; }
     video.currentTime = Math.min(Math.max(0, s), video.duration - 1);
     wake();
   }
@@ -282,12 +433,17 @@ export function watch(firstId) {
     if (fullOnLoad) return;
     try { video.webkitEnterFullscreen(); } catch (e) { /* refused: stay in the page */ }
   }
+  function setIdle(idle) {
+    if (el.classList.contains('idle') === idle) return;
+    el.classList.toggle('idle', idle);
+    place();
+  }
   function wake() {
-    el.classList.remove('idle');
+    setIdle(false);
     clearTimeout(hideTimer);
     hideTimer = setTimeout(() => {
       const menu = document.activeElement && document.activeElement.tagName === 'SELECT';
-      if (!video.paused && !menu && !dragging) el.classList.add('idle');
+      if (!video.paused && !menu && !dragging && !panel) setIdle(true);
     }, 3000);
   }
   const save = () => {
@@ -376,6 +532,25 @@ export function watch(firstId) {
     el.classList.toggle('fixed-volume', !volumeWorks);
   }, 100);
 
+  // ---- Intros ----
+
+  // The ones to leave alone: already skipped once, or gone back into.
+  const kept = new Set();
+  let lastAt = 0;
+  const introAt = at => (info ? info.intros.find(r => at >= r.start && at < r.end) : null);
+  // The intro to skip at `at`. Never one that runs to the end of the file.
+  function introToSkip(at, duration) {
+    const r = skipsIntros && introAt(at);
+    return r && !kept.has(r) && r.end < duration - 2 ? r : null;
+  }
+  // Going back into an intro plays it; going back to before it, it is skipped
+  // again. The system's own controls come through here too.
+  function wentBack() {
+    const at = video.currentTime;
+    if (!info || at > lastAt - 0.25) return;
+    for (const r of info.intros) if (at < r.start) kept.delete(r); else if (at < r.end) kept.add(r);
+  }
+
   let offered = '';
   function offers() {
     const at = video.currentTime, d = video.duration;
@@ -383,10 +558,10 @@ export function watch(firstId) {
     const want = intro ? 'intro' : next && d - at < 30 ? 'next' : '';
     if (want === offered && (want === '') === !offer.firstChild) return;
     offered = want;
-    el.classList.toggle('offering', !!want); // subtitles move above the button
     clear(offer);
     if (want === 'intro') offer.appendChild(h('button', { class: 'btn', onclick: () => seekTo(intro.end) }, t('skipIntro')));
     if (want === 'next') offer.appendChild(h('button', { class: 'btn primary', onclick: playNext }, icon('skip'), t('nextEpisode')));
+    place(); // subtitles move above the button
   }
 
   const on = (name, run) => video.addEventListener(name, run);
@@ -396,14 +571,21 @@ export function watch(firstId) {
     seek.max = video.duration;
     if (resumeTo) video.currentTime = Math.min(resumeTo, video.duration - 1);
     paint();
+    place();
     if (fullOnLoad) videoFullScreen();
   });
   on('timeupdate', () => {
+    if (!video.readyState) return; // one comes as the last file is let go
     if (!video.seeking && !video.paused) { el.classList.remove('loading'); clearTimeout(watchdog); }
     // A few good seconds: the next failure starts from the top again.
     if (!steadyFrom) steadyFrom = video.currentTime;
     if (video.currentTime - steadyFrom > 5 && source) { resumeTo = 0; plan = api.onNodes(source.url); }
     if (!el.classList.contains('idle')) paint();
+    if (!video.seeking) {
+      const intro = introToSkip(video.currentTime, video.duration);
+      if (intro) { kept.add(intro); video.currentTime = intro.end; } // the controls stay hidden
+      lastAt = video.currentTime;
+    }
     offers();
     if (!video.paused && Date.now() - savedAt > 10000) save();
   });
@@ -415,7 +597,7 @@ export function watch(firstId) {
     if (!video.seeking && video.currentTime > 5 && Date.now() - soughtAt > 4000) slowDown();
   });
   let soughtAt = 0;
-  on('seeking', () => { soughtAt = Date.now(); steadyFrom = 0; });
+  on('seeking', () => { wentBack(); soughtAt = Date.now(); steadyFrom = 0; });
   on('canplay', () => { el.classList.remove('loading'); clearTimeout(watchdog); });
   on('playing', () => { el.classList.remove('loading'); clearTimeout(watchdog); wake(); });
   const paintPlay = () => {
@@ -431,13 +613,26 @@ export function watch(firstId) {
     if (next) playNext(); else { shouldPlay = false; wake(); }
   });
   on('webkitbeginfullscreen', () => { if (textTrack) textTrack.mode = 'showing'; clear(cues); });
-  on('webkitendfullscreen', () => { if (textTrack) textTrack.mode = 'hidden'; drawCues(); });
+  on('webkitendfullscreen', () => { if (textTrack) textTrack.mode = 'hidden'; redrawCues(); });
 
   // A tap shows the controls and a double tap at a side jumps; a click pauses
   // and a double click fills the screen.
   let tapAt = 0, tapX = 0, touched = 0;
   const surface = e => e.target === video || e.target.classList.contains('shade') || e.target.classList.contains('player-mid');
+  // With the menu open, a tap or a click outside only closes it.
+  const outside = e => panel && !panel.contains(e.target);
+  el.addEventListener('click', e => {
+    if (!outside(e)) return;
+    e.stopPropagation();
+    e.preventDefault();
+    closePanel(true);
+  }, true);
   el.addEventListener('touchend', e => {
+    if (outside(e)) {
+      touched = Date.now();
+      if (e.cancelable) e.preventDefault();
+      return closePanel(true);
+    }
     if (!surface(e)) { touched = 0; wake(); return; }
     touched = Date.now();
     const x = e.changedTouches[0].clientX, w = el.clientWidth;
@@ -446,10 +641,10 @@ export function watch(firstId) {
     // The tap is handled here. Without this, the click that follows it lands
     // on whatever control the tap has just revealed under the finger.
     if (e.cancelable) e.preventDefault();
-    if (twice && x < w * 0.4) jump(-10);
-    else if (twice && x > w * 0.6) jump(10);
+    if (twice && x < w * 0.4) jump(-step);
+    else if (twice && x > w * 0.6) jump(step);
     else if (el.classList.contains('idle') || video.paused) wake();
-    else el.classList.add('idle');
+    else setIdle(true);
   });
   el.addEventListener('click', e => { if (surface(e) && Date.now() - touched > 700) toggle(); });
   el.addEventListener('dblclick', e => { if (surface(e) && Date.now() - touched > 700) fullScreen(); });
@@ -458,6 +653,7 @@ export function watch(firstId) {
 
   function key(e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (panel) return panelKey(e);
     const tag = e.target.tagName;
     const hidden = el.classList.contains('idle');
     const code = e.code || '', k = e.key;
@@ -465,8 +661,8 @@ export function watch(firstId) {
     let used = true;
     if (k === 'MediaPlayPause' || k === 'MediaPlay' || k === 'MediaPause' || code === 'KeyK') toggle();
     else if ((k === ' ' || k === 'Enter') && (hidden || tag !== 'BUTTON')) toggle();
-    else if (k === 'ArrowLeft' && (hidden || tag !== 'BUTTON' || !document.body.classList.contains('tv')) && e.target !== volume) jump(-10);
-    else if (k === 'ArrowRight' && (hidden || tag !== 'BUTTON' || !document.body.classList.contains('tv')) && e.target !== volume) jump(10);
+    else if (k === 'ArrowLeft' && (hidden || tag !== 'BUTTON' || !document.body.classList.contains('tv')) && e.target !== volume) jump(-step);
+    else if (k === 'ArrowRight' && (hidden || tag !== 'BUTTON' || !document.body.classList.contains('tv')) && e.target !== volume) jump(step);
     else if ((k === 'ArrowUp' || k === 'ArrowDown') && volumeWorks && !document.body.classList.contains('tv') && e.target !== volume) {
       video.muted = false;
       video.volume = Math.min(1, Math.max(0, video.volume + (k === 'ArrowUp' ? 0.05 : -0.05)));
@@ -482,6 +678,7 @@ export function watch(firstId) {
   document.addEventListener('keydown', key, true);
   document.addEventListener('visibilitychange', leaving);
   window.addEventListener('pagehide', save);
+  window.addEventListener('resize', place);
   const mediaActions = [];
   if ('mediaSession' in navigator) {
     for (const [name, run] of [['play', play], ['pause', () => video.pause()], ['seekbackward', () => jump(-10)], ['seekforward', () => jump(10)], ['nexttrack', () => playNext()]]) {
@@ -500,6 +697,7 @@ export function watch(firstId) {
     document.removeEventListener('keydown', key, true);
     document.removeEventListener('visibilitychange', leaving);
     window.removeEventListener('pagehide', save);
+    window.removeEventListener('resize', place);
     if (fullElement()) (document.exitFullscreen || document.webkitExitFullscreen).call(document);
     setSubtitle(null);
     video.pause();
@@ -510,7 +708,8 @@ export function watch(firstId) {
       navigator.mediaSession.metadata = null;
     }
   };
-  page.show = () => el.focus({ preventScroll: true });
+  page.show = () => { el.focus({ preventScroll: true }); place(); };
+  styleCues();
   open(firstId);
   return page;
 }

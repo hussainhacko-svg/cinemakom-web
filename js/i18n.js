@@ -37,7 +37,20 @@ const T = {
   hm: ['{0}h {1}m', '{0} س {1} د'], h: ['{0}h', '{0} س'], m: ['{0}m', '{0} د'],
   general: ['General', 'عام'], language: ['Language', 'اللغة'], theme: ['Theme', 'المظهر'], playback: ['Playback', 'التشغيل'],
   defaultQuality: ['Default quality', 'الجودة الافتراضية'], defaultSubtitles: ['Default subtitles', 'الترجمة الافتراضية'], subtitleSize: ['Subtitle size', 'حجم الترجمة'],
-  small: ['Small', 'صغير'], medium: ['Medium', 'متوسط'], large: ['Large', 'كبير'],
+  xsmall: ['Extra small', 'صغير جدًا'], small: ['Small', 'صغير'], medium: ['Medium', 'متوسط'], large: ['Large', 'كبير'], xlarge: ['Extra large', 'كبير جدًا'],
+  subtitleColor: ['Subtitle color', 'لون الترجمة'], subtitleBackground: ['Subtitle background', 'خلفية الترجمة'], subtitlePosition: ['Subtitle position', 'موضع الترجمة'],
+  white: ['White', 'أبيض'], yellow: ['Yellow', 'أصفر'], blue: ['Light blue', 'أزرق فاتح'], green: ['Green', 'أخضر'],
+  outline: ['Outline', 'حدود فقط'], box: ['Box', 'مربع داكن'], low: ['Low', 'منخفض'], normal: ['Normal', 'عادي'], high: ['High', 'مرتفع'],
+  size: ['Size', 'الحجم'], color: ['Color', 'اللون'], background: ['Background', 'الخلفية'], place: ['Position', 'الموضع'],
+  smaller: ['Smaller', 'أصغر'], bigger: ['Bigger', 'أكبر'],
+  sync: ['Sync', 'المزامنة'], earlier: ['Show subtitles earlier', 'إظهار الترجمة أبكر'], later: ['Show subtitles later', 'إظهار الترجمة لاحقًا'],
+  resetSync: ['Reset sync', 'إعادة ضبط المزامنة'], syncSeconds: ['{0} s', '{0} ث'],
+  direction: ['Direction', 'الاتجاه'], rtl: ['Right to left', 'من اليمين إلى اليسار'], ltr: ['Left to right', 'من اليسار إلى اليمين'],
+  close: ['Close', 'إغلاق'],
+  noSubtitles: ['This video has no subtitles.', 'لا توجد ترجمة لهذا الفيديو.'], subtitleMissing: ['No {0} subtitles. Available: {1}', 'لا توجد ترجمة ب{0}. المتاح: {1}'],
+  screenFit: ['Screen fit', 'ملاءمة الشاشة'], fit: ['Fit', 'ملاءمة'], fill: ['Fill', 'ملء'], stretch: ['Stretch', 'تمديد'],
+  skipIntros: ['Skip intros automatically', 'تخطي المقدمات تلقائيًا'], on: ['On', 'مفعّل'], notOn: ['Off', 'متوقف'],
+  skipLength: ['Skip length', 'مقدار التخطي'], secondsFew: ['{0} seconds', '{0} ثوانٍ'], secondsMany: ['{0} seconds', '{0} ثانية'],
   ar: ['Arabic', 'العربية'], en: ['English', 'الإنجليزية'], off: ['Off', 'بدون ترجمة'], auto: ['Automatic', 'تلقائي'],
   marquee: ['Marquee (Gold)', 'ماركيه (ذهبي)'], bordeaux: ['Bordeaux (Red)', 'بوردو (أحمر)'], tigris: ['Tigris (Turquoise)', 'دجلة (فيروزي)'],
   storedHere: ['Favorites and watch history stay in this browser.', 'المفضلة وسجل المشاهدة محفوظان في هذا المتصفح فقط.'],
@@ -83,3 +96,13 @@ const plural = (n, one, two, few, many, en) =>
   !isArabic() ? `${n} ${en}${n === 1 ? '' : 's'}` : n === 1 ? one : n === 2 ? two : n % 100 >= 3 && n % 100 <= 10 ? `${n} ${few}` : `${n} ${many}`;
 export const seasonCount = n => plural(n, 'موسم واحد', 'موسمان', 'مواسم', 'موسمًا', 'season');
 export const titleCount = n => plural(n, 'عمل واحد', 'عملان', 'أعمال', 'عملًا', 'title');
+
+// The choices for how subtitles look: Settings and the player's menu share them.
+const named = names => names.map(n => [n, t(n)]);
+export const subtitleOptions = {
+  size: () => named(['xsmall', 'small', 'medium', 'large', 'xlarge']),
+  color: () => named(['white', 'yellow', 'blue', 'green']),
+  background: () => named(['outline', 'box']),
+  position: () => named(['low', 'normal', 'high']),
+};
+export const seconds = n => t(n <= 10 ? 'secondsFew' : 'secondsMany', n);

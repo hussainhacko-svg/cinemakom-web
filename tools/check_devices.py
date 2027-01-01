@@ -167,6 +167,7 @@ class Mock:
         self.files['700'] = [(1080, 'audio_only.mp4'), (720, 'v720.mp4'), (360, 'v360.mp4')]
         self.failing_hosts = set()  # answer 503, e.g. {'cdn', 'cndw1'}
         self.cdn_hits = []
+        self.subtitle = None  # a text to use instead of the .srt files
 
     def install(self, ctx):
         ctx.route(re.compile(r'^https://'), self.respond)
@@ -179,7 +180,7 @@ class Mock:
         if host == 'cnth2':
             if 'translation-files' in url:
                 lang = re.search(r'test_(\w+)_transfile', url).group(1)
-                return route.fulfill(body=(MEDIA / f'{lang}.srt').read_text(), headers={'access-control-allow-origin': '*', 'content-type': 'text/plain; charset=utf-8'})
+                return route.fulfill(body=self.subtitle or (MEDIA / f'{lang}.srt').read_text(encoding='utf-8'), headers={'access-control-allow-origin': '*', 'content-type': 'text/plain; charset=utf-8'})
             if 'thumbnails' in url:
                 return route.fulfill(body=(MEDIA / 'sprite.png').read_bytes(), content_type='image/png')
             return route.fulfill(status=404, body='')
@@ -651,29 +652,122 @@ def t_menus(browser, base, dname, d):
         check(f'{tag}: Arabic subtitles drawn', 'ترجمة' in txt, txt)
         seek_to(page, 50)
         chips = page.locator('.player-chips select')
-        chips.nth(0).select_option('en')
+
+        def pick_subtitles(language):
+            page.locator('.sub-button').click()
+            page.locator('.sub-panel [data-row=language] select').select_option(language)
+            page.keyboard.press('Escape')
+
+        pick_subtitles('en')
         page.wait_for_function("document.querySelector('.cues p') && /Cue/.test(document.querySelector('.cues').textContent)", timeout=6000)
         check(f'{tag}: switching subtitles to English', True)
-        chips.nth(0).select_option('off')
+        pick_subtitles('off')
         page.wait_for_timeout(3500)
         check(f'{tag}: subtitles off clears the layer', page.locator('.cues p').count() == 0)
         t0 = state(page)['t']
-        chips.nth(1).select_option('360')
+        chips.nth(0).select_option('360')
         page.wait_for_function("document.querySelector('video').currentSrc.includes('v360')")
         wait_playing(page, past=t0 - 1)
         s = state(page)
         check(f'{tag}: quality change keeps the position', abs(s['t'] - t0) < 4 and s['h'] == 360, f"{t0:.1f} -> {s['t']:.1f}, {s['h']}p")
-        chips.nth(2).select_option('1.5')
+        chips.nth(1).select_option('1.5')
         page.wait_for_timeout(300)
         check(f'{tag}: speed 1.5x', state(page)['rate'] == 1.5)
-        chips.nth(1).select_option('720')
+        chips.nth(0).select_option('720')
         page.wait_for_function("document.querySelector('video').currentSrc.includes('v720')")
         wait_playing(page, past=t0)
         check(f'{tag}: speed survives a quality change', state(page)['rate'] == 1.5, state(page)['rate'])
         # Controls do not hide while a menu is open (focus on select)
-        chips.nth(2).focus()
+        chips.nth(1).focus()
         page.wait_for_timeout(3600)
         check(f'{tag}: controls stay while a menu has focus', not state(page)['idle'])
+        check(f'{tag}: no page errors', not errors(page), errors(page))
+    finally:
+        ctx.close()
+
+
+SHORT = {'en': 'A short line\nand another', 'ar': 'سطر قصير\nوسطر آخر'}
+# Every look of the subtitles, set through the menu, with the controls shown and
+# hidden by a tap. Gives back what the lines touch that they shouldn't.
+LOOKS_JS = """safe => {
+  const p = document.querySelector('.player'), bad = [];
+  let seen = 0, smallest = 999;
+  const set = (row, v) => { const s = p.querySelector(`.sub-panel [data-row=${row}] select`); s.value = v; s.dispatchEvent(new Event('change', { bubbles: true })); };
+  const tap = () => {
+    const touch = new Touch({ identifier: 1, target: p.querySelector('video'), clientX: innerWidth / 2, clientY: 5 });
+    touch.target.dispatchEvent(new TouchEvent('touchend', { bubbles: true, cancelable: true, changedTouches: [touch] }));
+  };
+  const rect = e => e.getBoundingClientRect();
+  const hit = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  for (let size = 0; size < 5; size++) for (const position of ['low', 'normal', 'high']) for (const background of ['outline', 'box']) {
+    p.querySelector('.sub-button').click();
+    const steps = p.querySelectorAll('.sub-panel [data-row=size] button');
+    for (let i = 0; i < 5; i++) steps[0].click();
+    for (let i = 0; i < size; i++) steps[1].click();
+    set('position', position); set('background', background);
+    p.querySelector('.sub-panel .sub-head button').click();
+    for (const controls of ['shown', 'hidden']) {
+      if (controls === 'hidden') tap();
+      const name = [size, position, background, controls].join(' ');
+      if (p.classList.contains('idle') !== (controls === 'hidden')) { bad.push(name + ': the tap failed'); continue; }
+      const lines = p.querySelector('.cues span');
+      if (!lines) { bad.push(name + ': no lines'); continue; }
+      seen++;
+      const r = rect(lines), others = [['offer', p.querySelector('.offer .btn')]];
+      if (controls === 'shown') others.push(['play', p.querySelector('.big')], ['bottom bar', p.querySelector('.player-bottom')]);
+      for (const [what, e] of others) if (e && hit(r, rect(e))) bad.push(`${name}: ${what}`);
+      if (r.left < safe[3] || r.right > innerWidth - safe[1] || r.bottom > innerHeight - safe[2] || r.top < safe[0]) bad.push(name + ': off the safe area');
+      smallest = Math.min(smallest, Math.round(parseFloat(getComputedStyle(p.querySelector('.cues')).fontSize)));
+    }
+    tap();
+  }
+  return { bad, seen, smallest, offer: !!p.querySelector('.offer .btn') };
+}"""
+PANEL_JS = """safe => {
+  const panel = document.querySelector('.sub-panel'), r = panel.getBoundingClientRect(), bad = [];
+  if (r.left < safe[3] || r.right > innerWidth - safe[1] || r.top < safe[0] || r.bottom > innerHeight - safe[2]) bad.push('off the safe area');
+  if (panel.scrollWidth > panel.clientWidth) bad.push('scrolls sideways');
+  for (const e of panel.querySelectorAll('button, select')) {
+    const b = e.getBoundingClientRect(), name = e.title || e.textContent;
+    if (!b.width) continue;
+    if (b.width < 40 || b.height < 40) bad.push(`${name} is ${b.width}x${b.height}`);
+    if (b.left < r.left || b.right > r.right) bad.push(`${name} sticks out`);
+    const row = e.closest('.sub-row');
+    if (!row) continue;
+    const range = document.createRange();
+    range.selectNodeContents(row.firstChild);
+    const q = range.getBoundingClientRect();
+    if (q.width && Math.min(q.right, b.right) - Math.max(q.left, b.left) > 1) bad.push(`${row.firstChild.textContent} runs into its control`);
+  }
+  return bad;
+}"""
+
+
+def t_subtitles(browser, base, dname, d, lang, orient):
+    tag = f'subtitles {dname} {orient} {lang}'
+    m = Mock()
+    m.subtitle = '1\n00:00:00,000 --> 00:10:00,000\n' + SHORT[lang] + '\n'
+    ctx, page, m = setup(browser, d, lang=lang, prefs={'subtitles': lang}, mock=m)
+    try:
+        safe = list(d.get('notch') or (0, 0, 0, 0))
+        for path, offer in [('watch/502', True), ('watch/900', False)]:
+            page.goto(base + path)
+            wait_playing(page)
+            page.wait_for_selector('.cues p')
+            if offer:
+                seek_to(page, 24.2)
+                page.wait_for_selector('.offer .btn')
+            wake(page)
+            L = page.evaluate(LOOKS_JS, safe)
+            what = 'with an offer' if offer else 'without an offer'
+            check(f'{tag}: every look keeps clear, {what}', not L['bad'] and L['seen'] == 60 and L['offer'] == offer, L)
+            note(f'{tag}: smallest text, {what}', f"{L['smallest']}px")
+            shot(page, f'{tag} {what}'.replace(' ', '_'))
+        page.locator('.sub-button').click()
+        page.wait_for_timeout(100)
+        bad = page.evaluate(PANEL_JS, safe)
+        check(f'{tag}: the menu fits', not bad, bad)
+        shot(page, f'{tag} menu'.replace(' ', '_'))
         check(f'{tag}: no page errors', not errors(page), errors(page))
     finally:
         ctx.close()
@@ -732,8 +826,9 @@ def t_autoplay(browser_gesture, base, dname, d):
     ctx, page, m = setup(browser_gesture, d, progress=prog)
     try:
         page.goto(base + 'watch/900')
-        page.wait_for_function("document.querySelector('video') && document.querySelector('video').readyState >= 1")
-        page.wait_for_timeout(1500)
+        # Running a script in the page counts as a tap, so nothing is asked of it
+        # until it has tried to play.
+        page.wait_for_timeout(3000)
         s = state(page)
         check(f'{tag}: a direct link waits for a tap, without a spinner', s['paused'] and not s['loading'], s)
         check(f'{tag}: resume position applied before playing', abs(s['t'] - 75) < 2, s['t'])
@@ -850,6 +945,10 @@ def main():
             for lang in ['en', 'ar']:
                 jobs.append((f'layout {name} portrait {lang}', lambda n=name, l=lang: t_layout(free, base, n, DEVICES[n], l, 'portrait')))
                 jobs.append((f'layout {name} landscape {lang}', lambda n=name, l=lang: t_layout(free, base, n, landscape(n), l, 'landscape')))
+        for name in DEVICES:
+            for lang in ['en', 'ar']:
+                jobs.append((f'subtitles {name} portrait {lang}', lambda n=name, l=lang: t_subtitles(free, base, n, DEVICES[n], l, 'portrait')))
+                jobs.append((f'subtitles {name} landscape {lang}', lambda n=name, l=lang: t_subtitles(free, base, n, landscape(n), l, 'landscape')))
         for name in ['iphone-se-1', 'iphone-15-pro', 'pixel-7', 'ipad-mini', 'ipad-pro-13']:
             jobs.append((f'touch {name}', lambda n=name: t_touch(free, base, n, DEVICES[n])))
         jobs.append(('touch iphone-15-pro-landscape', lambda: t_touch(free, base, 'iphone-15-pro-landscape', landscape('iphone-15-pro'))))

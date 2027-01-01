@@ -148,6 +148,19 @@ export function prepareCue(text, file, direction) {
   }).join('\n');
 }
 
+// ---- Where the lines sit ----
+
+// All in px, up from the player's bottom edge: `base` is where the lines
+// belong, `floor` the top of what is under them, `ceiling` the play button's
+// underside. They stay above the floor. Where two lines don't fit under the
+// ceiling they come down, and then get smaller (`fits` is false).
+export function placeCues({ base, floor, ceiling, font, box }) {
+  const room = box ? 3 : 2.8; // two lines of 1.4, and the box's edges
+  const bottom = Math.max(floor, Math.min(Math.max(base, floor), ceiling - room * font));
+  const most = (ceiling - bottom) / room, fits = most > font - 0.01;
+  return { bottom, font: fits ? font : Math.min(font, Math.max(12, Math.floor(most))), fits };
+}
+
 // ---- Sync ----
 
 // A cue's times with the delay (in tenths of a second) added, or null when it

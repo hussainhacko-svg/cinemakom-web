@@ -1,5 +1,11 @@
-"""Offline browser regression checks. Run with python tools/check_browser.py."""
+"""Offline browser regression checks.
+
+    python tools/check_browser.py             # everything
+    python tools/check_browser.py settings    # only checks whose name has "settings"
+"""
+import json
 import re
+import sys
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 from serve import SiteHandler
@@ -191,7 +197,8 @@ def check_touch(browser, base, width, height, lang, insets):
         expect(page.locator(".preview")).not_to_have_class(re.compile(r"\bon\b"))
         at = video.evaluate("v => v.currentTime / v.duration")
         assert abs(at - (0.1 if end == "touchCancel" else 0.5)) < 0.02, f"{end} on the seek bar left the video at {at:.2f}"
-    chips = page.locator(".player-chips select").evaluate_all(f"all => all.map({RECT})")
+    chips = page.locator(".player-chips .chip").evaluate_all(f"all => all.map({RECT})")
+    assert len(chips) == 4
     assert all(c[0] >= left and c[2] <= width - right for c in chips), f"menus run off a {width}px screen"
     assert not errors, errors
     context.close()
@@ -253,22 +260,404 @@ def check_volume_and_full_screen(browser, base, iphone):
     context.close()
 
 
+def check_settings(browser, base):
+    context = browser.new_context()
+    context.add_init_script("if (!localStorage.length) localStorage.setItem('cinemakom.prefs', JSON.stringify({lang: 'en'}))")
+    page = context.new_page()
+    page.route(re.compile(r"^https://"), play_route)
+    page.set_default_timeout(3000)
+    page.goto(base + "settings")
+    picks = {"Subtitle size": "Extra large", "Subtitle color": "Yellow", "Subtitle background": "Box",
+             "Subtitle position": "High", "Skip intros automatically": "On", "Skip length": "30 seconds"}
+    before = {"Subtitle size": "medium", "Subtitle color": "white", "Subtitle background": "outline",
+              "Subtitle position": "normal", "Skip intros automatically": "off", "Skip length": "10"}
+    for name, value in before.items():
+        expect(page.get_by_label(name, exact=True)).to_have_value(value)
+    for name, value in picks.items():
+        page.get_by_label(name, exact=True).select_option(label=value)
+    page.reload()
+    for name, value in picks.items():
+        assert page.get_by_label(name, exact=True).evaluate("e => e.selectedOptions[0].text") == value, name
+    context.close()
+
+
+LG = "Mozilla/5.0 (Web0S; Linux/SmartTV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/108.0.0.0 Safari/537.36"
+LINES = "1\n00:00:02,000 --> 00:00:04,000\n.مرحبا\n\n2\n00:00:20,000 --> 00:00:30,000\nSecond\n"
+
+
+class Watch:
+    """The player on a made-up title: a series of two episodes (1 and 2), or the movie 9."""
+
+    def __init__(self, browser, base, path="watch/1", prefs=None, tracks=("ar", "en"), srt=LINES, intros=(), spoken=("English",),
+                 styled=(), progress=None, details=True, duration="40", size=(1000, 600), **context):
+        self.base, self.tracks, self.srt, self.intros, self.spoken, self.styled = base, tracks, srt, intros, spoken, styled
+        self.details, self.duration, self.errors = details, duration, []
+        self.context = browser.new_context(viewport={"width": size[0], "height": size[1]}, **context)
+        stored = {"cinemakom.prefs": json.dumps({"lang": "en", **(prefs or {})})}
+        if progress:
+            stored["cinemakom.progress"] = json.dumps(progress)
+        self.context.add_init_script(f"if (!localStorage.length) for (const [k, v] of Object.entries({json.dumps(stored)})) localStorage.setItem(k, v);"
+                                     "window.notes = []; new MutationObserver(all => { for (const m of all) for (const n of m.addedNodes)"
+                                     " if (n.classList && n.classList.contains('toast')) notes.push(n.textContent);"
+                                     " if (document.querySelector('.offer .btn')) window.offered = document.querySelector('.offer .btn').textContent;"
+                                     " }).observe(document, { childList: true, subtree: true });")
+        self.page = self.context.new_page()
+        self.page.route(re.compile(r"^https://"), self.respond)
+        self.page.set_default_timeout(6000)
+        self.page.on("pageerror", lambda error: self.errors.append(str(error)))
+        self.go(path)
+
+    def respond(self, route):
+        url = route.request.url
+        found = re.search(r"/allVideoInfo/id/(\w+)", url)
+        if found:
+            if not self.details:
+                return route.fulfill(status=500, body="")
+            n = found.group(1)
+            files = [(l, "srt") for l in self.tracks] + [(l, "ass") for l in self.styled]
+            return route.fulfill(json={
+                "nb": n, "en_title": "Movie" if n == "9" else "Series", "kind": "1" if n == "9" else "2", "season": "1",
+                "episodeNummer": n, "rootSeries": "1" if n == "2" else "0", "duration": self.duration,
+                "introSkipping": [{"start": str(a), "end": str(b)} for a, b in self.intros],
+                "videoLanguages": [{"en_title": s} for s in self.spoken],
+                "translations": [{"type": l, "extention": f, "file": f"https://cnth2.shabakaty.com/vascin-translation-files/{l}.{f}"} for l, f in files]})
+        if url.endswith(".srt"):
+            return route.fulfill(body=self.srt, headers={"access-control-allow-origin": "*"})
+        if "/transcoddedFiles/" in url:
+            return route.fulfill(json=[{"resolution": q, "videoUrl": f"https://cdn.shabakaty.com/{q}.mp4"} for q in ("720p", "360p")])
+        play_route(route)
+
+    def go(self, path):
+        self.page.goto(self.base + path)
+        if path.startswith("watch"):
+            self.playing()
+
+    def playing(self):
+        self.page.wait_for_function("() => { const v = document.querySelector('.player video'); return v && !v.paused && v.currentTime > 0.1"
+                                    " && !document.querySelector('.player.loading'); }")
+
+    @property
+    def at(self):
+        return self.page.evaluate("() => document.querySelector('.player video').currentTime")
+
+    def seek(self, to, pause=True):
+        """As the system's own controls would: past our code."""
+        self.page.evaluate(f"() => {{ const v = document.querySelector('.player video'); {'v.pause();' if pause else ''} v.currentTime = {to}; }}")
+        self.page.wait_for_function("() => !document.querySelector('.player video').seeking")
+        self.page.wait_for_timeout(300)
+
+    def open_panel(self):
+        self.page.locator(".sub-button").click()
+        expect(self.page.locator(".sub-panel[role=dialog]")).to_be_visible()
+
+    def row(self, name):
+        return self.page.locator(f".sub-panel [data-row={name}]")
+
+    def pick(self, name, value):
+        self.row(name).locator("select").select_option(value)
+
+    def done(self):
+        assert not self.errors, self.errors
+        self.context.close()
+
+
+def check_panel(browser, base):
+    w = Watch(browser, base)
+    page, panel = w.page, w.page.locator(".sub-panel")
+    w.open_panel()
+    assert page.evaluate("() => document.querySelector('.sub-panel').contains(document.activeElement)"), "focus stayed outside"
+    page.wait_for_timeout(3500)
+    expect(page.locator(".player")).not_to_have_class(re.compile(r"\bidle\b"))
+    w.seek(10)
+    page.keyboard.press("ArrowRight")
+    page.keyboard.press("k")
+    page.wait_for_timeout(200)
+    assert abs(w.at - 10) < 0.1, "a player key worked behind the panel"
+    page.keyboard.press("Escape")
+    expect(panel).to_have_count(0)
+    expect(page.locator(".sub-button")).to_be_focused()
+    assert page.url == base + "watch/1"
+    w.open_panel()
+    page.mouse.click(300, 450)
+    expect(panel).to_have_count(0)
+    assert page.evaluate("() => document.querySelector('video').paused"), "the click that closed the panel also pressed Play"
+    w.open_panel()
+    for name in ["size", "color", "background", "position"]:
+        expect(w.row(name)).to_be_visible()
+    w.row("size").locator("button").nth(1).click()
+    w.pick("color", "yellow")
+    w.pick("background", "box")
+    w.pick("position", "high")
+    expect(page.locator(".cues")).to_have_class("cues size-large color-yellow box at-high")
+    for _ in range(3):
+        w.row("size").locator("button").nth(1).click()
+    expect(page.locator(".cues")).to_have_class(re.compile("size-xlarge"))
+    w.pick("language", "off")
+    expect(page.locator(".sub-panel [data-row]:not([data-row=language]) :is(button, select):not(:disabled)")).to_have_count(0)
+    w.pick("language", "en")
+    expect(page.locator(".sub-panel [data-row]:not([data-row=language]) :is(button, select):disabled")).to_have_count(0)
+    w.go("watch/2")
+    expect(page.locator(".sub-button")).to_contain_text("English")
+    w.go("watch/9")
+    expect(page.locator(".sub-button")).to_contain_text("Arabic")
+    w.done()
+    w = Watch(browser, base, tracks=())
+    expect(w.page.locator(".sub-button")).to_have_count(0)
+    w.done()
+
+
+def check_remote(browser, base):
+    w = Watch(browser, base, user_agent=LG)
+    page = w.page
+    for code in [461, 10009]:
+        w.open_panel()
+        seen = set()
+        for key in ["ArrowDown"] * 12 + ["ArrowLeft", "ArrowRight"] + ["ArrowUp"] * 12:
+            page.keyboard.press(key)
+            inside, row = page.evaluate("() => { const a = document.activeElement, r = a.closest('[data-row]');"
+                                        " return [!!a.closest('.sub-panel'), r && r.dataset.row]; }")
+            assert inside, f"{key} left the panel"
+            seen.add(row)
+        assert {"language", "size", "color", "background", "position"} <= seen, seen
+        page.evaluate(f"() => document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {{ keyCode: {code}, bubbles: true, cancelable: true }}))")
+        expect(page.locator(".sub-panel")).to_have_count(0)
+        assert page.url == base + "watch/1", "Back left the player"
+    w.done()
+
+
+def check_sync(browser, base):
+    w = Watch(browser, base)
+    page, cue = w.page, w.page.locator(".cues p")
+    text = lambda: cue.evaluate("e => e.textContent.replace(/[\\u200e\\u200f]/g, '')")
+    w.seek(1.5)
+    w.open_panel()
+    value, less, more = w.row("sync").locator("output"), w.row("sync").locator("button").nth(0), w.row("sync").locator("button").nth(1)
+    expect(value).to_have_text("0.0 s")
+    more.click()
+    expect(value).to_have_text("+0.1 s")
+    less.click()
+    less.click()
+    expect(value).to_have_text("\u22120.1 s")
+    expect(cue).to_have_count(0)
+    for _ in range(5):
+        less.click()
+    expect(cue).to_have_count(1)
+    assert text() == "مرحبا.", text()
+    page.locator(".sub-panel [data-row=reset] button").click()
+    expect(value).to_have_text("0.0 s")
+    expect(cue).to_have_count(0)
+    more.hover()
+    page.mouse.down()
+    page.wait_for_timeout(2000)
+    page.mouse.up()
+    held = value.inner_text()
+    assert float(held.strip("+ s")) > 1, held
+    page.wait_for_timeout(400)
+    assert value.inner_text() == held, "letting go moved it again"
+    more.focus()
+    page.keyboard.press("Enter")
+    assert abs(float(value.inner_text().strip("+ s")) - float(held.strip("+ s")) - 0.1) < 0.01
+    kept = value.inner_text()
+    w.go("watch/1")
+    w.open_panel()
+    expect(value).to_have_text(kept)
+    # Direction: as the file has it, and only for Arabic.
+    page.locator(".sub-panel [data-row=reset] button").click()
+    w.seek(3)
+    expect(cue).to_have_count(1)
+    assert text() == "مرحبا."
+    w.pick("direction", "rtl")
+    assert text() == ".مرحبا"
+    w.pick("language", "en")
+    expect(w.row("direction")).to_be_hidden()
+    w.pick("language", "ar")
+    expect(w.row("direction").locator("select")).to_have_value("rtl")
+    more.click()
+    # The episode ends with the panel open.
+    page.evaluate("() => { const v = document.querySelector('video'); v.currentTime = v.duration - 0.5; v.play(); }")
+    page.wait_for_url(base + "watch/2")
+    w.playing()
+    expect(page.locator(".sub-panel")).to_have_count(0)
+    w.open_panel()
+    expect(value).to_have_text("0.0 s")
+    expect(w.row("direction").locator("select")).to_have_value("rtl")
+    w.done()
+
+
+def check_fit_and_skips(browser, base):
+    w = Watch(browser, base, prefs={"skipLength": "30"}, has_touch=True)
+    page = w.page
+    fit = page.locator(".player-chips select").nth(2)
+    look = lambda: page.evaluate("() => getComputedStyle(document.querySelector('video')).objectFit")
+    assert look() == "contain"
+    for value, css in [("fill", "cover"), ("fit", "contain"), ("stretch", "fill")]:
+        fit.select_option(value)
+        assert look() == css
+    page.evaluate("() => document.querySelector('.player').focus()")
+    w.seek(2)
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(300)
+    assert abs(w.at - 32) < 0.2, w.at
+    page.get_by_label("Back 10 seconds").click()
+    page.wait_for_timeout(300)
+    assert abs(w.at - 22) < 0.2, w.at
+    w.seek(5)
+    for _ in range(2):
+        page.touchscreen.tap(900, 200)
+    page.wait_for_timeout(300)
+    assert abs(w.at - 35) < 0.2, w.at
+    page.evaluate("() => document.querySelector('video').play()")
+    page.keyboard.press("n")
+    page.wait_for_url(base + "watch/2")
+    w.playing()
+    assert look() == "fill"
+    w.go("watch/2")
+    assert look() == "contain"
+    w.done()
+
+
+def check_intros(browser, base):
+    on = {"skipIntros": "on"}
+    w = Watch(browser, base, prefs=on, intros=[(0, 8)], progress=None)
+    assert w.at >= 8, w.at
+    seen = w.page.evaluate("() => [window.offered || '', notes]")
+    assert seen == ["", []], seen
+    w.done()
+
+    w = Watch(browser, base, prefs=on, intros=[(10, 18)])
+    page = w.page
+    w.seek(9, pause=False)
+    expect(page.locator(".player")).to_have_class(re.compile(r"\bidle\b"))
+    page.wait_for_function("() => document.querySelector('video').currentTime >= 18")
+    expect(page.locator(".player")).to_have_class(re.compile(r"\bidle\b"))
+    w.seek(12, pause=False)  # back into it: it plays, and offers the button
+    page.wait_for_timeout(700)
+    assert 12 < w.at < 15, w.at
+    expect(page.locator(".offer .btn")).to_contain_text("Skip intro")
+    page.locator(".player-chips select").nth(0).select_option("360")
+    page.wait_for_function("() => document.querySelector('video').currentSrc.includes('360p')")
+    w.playing()
+    page.wait_for_timeout(700)
+    assert 12 < w.at < 17.5, f"a new quality skipped the intro, to {w.at}"
+    w.seek(2, pause=False)  # before it: it is skipped again
+    page.evaluate("() => document.querySelector('.player').focus()")
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(500)
+    assert w.at >= 18, w.at
+    w.done()
+
+    w = Watch(browser, base, prefs=on, intros=[(20, 40)])
+    w.seek(19.5, pause=False)
+    w.page.wait_for_timeout(1500)
+    assert 20 < w.at < 23, w.at
+    w.done()
+
+    w = Watch(browser, base, intros=[(0, 8)])
+    assert w.at < 5
+    expect(w.page.locator(".offer .btn")).to_contain_text("Skip intro")
+    w.done()
+
+
+def check_notes(browser, base):
+    notes = lambda w: w.page.evaluate("() => notes")
+    missing = "No Arabic subtitles. Available: English"
+    w = Watch(browser, base, tracks=("en",))
+    assert notes(w) == [missing], notes(w)
+    w.seek(21)
+    expect(w.page.locator(".cues p")).to_have_count(0)
+    w.page.evaluate("() => document.querySelector('.player').focus()")
+    w.page.keyboard.press("n")
+    w.page.wait_for_url(base + "watch/2")
+    w.playing()
+    assert notes(w) == [missing], notes(w)
+    w.done()
+    for expected, options in [
+        (["This video has no subtitles."], dict(tracks=(), prefs={"subtitles": "en"})),
+        ([], dict(tracks=(), spoken=())),
+        ([], dict(tracks=("en",), spoken=("English", "Arabic"))),
+        ([], dict(tracks=("en",), styled=("ar",))),
+        ([], dict(tracks=("en",), details=False)),
+        ([], dict(tracks=("en",), prefs={"subtitles": "off"})),
+        (["Resuming from 0:30\n" + missing], dict(tracks=("en",), path="watch/9", progress={"9": {
+            "title": {"id": "9", "titleId": "9", "en": "Movie"}, "s": 0, "e": 0, "pos": 30, "dur": 100, "at": 1, "done": False, "next": None}})),
+    ]:
+        w = Watch(browser, base, **options)
+        assert notes(w) == expected, (options, notes(w))
+        w.done()
+
+
+def check_see_all(browser, base):
+    page = browser.new_page()
+    titles = lambda a, b: [{"nb": str(i), "en_title": f"Film {i}"} for i in range(a, b)]
+
+    def respond(route):
+        url = route.request.url
+        if "/videoGroups/" in url:
+            return route.fulfill(json={"groups": [{"groupsID": g, "title": g, "hasPagination": "1", "content": titles(1, 9)} for g in ("70", "71")]})
+        if "/groupID/71/" in url and "/page/0" in url:
+            return route.fulfill(json=titles(20, 32))
+        route.fulfill(json=[])
+
+    page.route(re.compile(r"^https://"), respond)
+    page.add_init_script("localStorage.setItem('cinemakom.prefs', JSON.stringify({lang: 'en'}))")
+    for group, count in [("70", 8), ("71", 12)]:
+        page.goto(base + "group/" + group)
+        expect(page.locator(".grid .card")).to_have_count(count)
+        expect(page.get_by_text("Nothing here yet")).to_have_count(0)
+    page.close()
+
+
+SHADOW = "rgb(0, 0, 0) 0px 0px 3px, rgb(0, 0, 0) 0px 1px 3px, rgb(0, 0, 0) 0px 0px 6px"
+LOOK = {(393, 852): ["27.264px", "rgb(255, 255, 255)", SHADOW, 43], (1280, 720): ["40.96px", "rgb(255, 255, 255)", SHADOW, 36]}
+
+
+def check_default_look(browser, base):
+    """Someone who never opens the new options sees the subtitles of before them."""
+    for size in LOOK:
+        w = Watch(browser, base, size=size)
+        w.seek(3, pause=False)
+        expect(w.page.locator(".player")).to_have_class(re.compile(r"\bidle\b"))
+        look = w.page.evaluate("() => { const e = document.querySelector('.cues'), s = getComputedStyle(e);"
+                               " return [s.fontSize, s.color, s.textShadow, Math.round(innerHeight - e.getBoundingClientRect().bottom)]; }")
+        assert look == LOOK[size], (size, look)
+        w.done()
+
+
+CHECKS = [
+    ("pages", lambda b, base: check(b.new_page(), base)),
+    # A home-indicator iPhone, its landscape, a small Android phone in Arabic, an iPad.
+    ("touch iphone", lambda b, base: check_touch(b, base, 393, 852, "en", (59, 0, 34, 0))),
+    ("touch landscape", lambda b, base: check_touch(b, base, 852, 393, "ar", (0, 59, 21, 59))),
+    ("touch small", lambda b, base: check_touch(b, base, 320, 568, "ar", (0, 0, 0, 0))),
+    ("touch ipad", lambda b, base: check_touch(b, base, 820, 1180, "en", (24, 0, 20, 0))),
+    ("volume and full screen", lambda b, base: check_volume_and_full_screen(b, base, iphone=False)),
+    ("volume and full screen with an iPhone's limits", lambda b, base: check_volume_and_full_screen(b, base, iphone=True)),
+    ("settings", check_settings),
+    ("panel", check_panel),
+    ("remote", check_remote),
+    ("sync", check_sync),
+    ("fit and skips", check_fit_and_skips),
+    ("intros", check_intros),
+    ("notes", check_notes),
+    ("see all", check_see_all),
+    ("default look", check_default_look),
+]
+
 if __name__ == "__main__":
+    only = sys.argv[1] if len(sys.argv) > 1 else ""
+    failed = 0
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()
         browser = pw.chromium.launch(channel="chrome", headless=True, args=["--autoplay-policy=no-user-gesture-required"])
-        try:
-            base = f"http://127.0.0.1:{server.server_port}/"
-            check(browser.new_page(), base)
-            # A home-indicator iPhone, its landscape, a small Android phone in Arabic, an iPad.
-            check_touch(browser, base, 393, 852, "en", (59, 0, 34, 0))
-            check_touch(browser, base, 852, 393, "ar", (0, 59, 21, 59))
-            check_touch(browser, base, 320, 568, "ar", (0, 0, 0, 0))
-            check_touch(browser, base, 820, 1180, "en", (24, 0, 20, 0))
-            print("ok   phone and tablet taps, offers, subtitles and menus")
-            check_volume_and_full_screen(browser, base, iphone=False)
-            check_volume_and_full_screen(browser, base, iphone=True)
-            print("ok   volume and full screen, with and without an iPhone's limits")
-        finally:
-            browser.close()
-            server.shutdown()
+        for name, run in CHECKS:
+            if only not in name:
+                continue
+            try:
+                run(browser, f"http://127.0.0.1:{server.server_port}/")
+                print("ok   " + name, flush=True)
+            except Exception as error:  # the other checks still run
+                failed += 1
+                print(f"FAIL {name}: {type(error).__name__} {error}", flush=True)
+        browser.close()
+        server.shutdown()
+    sys.exit(1 if failed else 0)

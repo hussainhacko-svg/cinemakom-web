@@ -159,7 +159,8 @@ function remote() {
     if (player) { e.preventDefault(); player.focus(); return; }
     const a = from && from !== document.body && from !== main ? from.getBoundingClientRect() : { left: 0, right: 0, top: 0, bottom: 0 };
     let best = null, least = Infinity;
-    for (const x of document.querySelectorAll('a[href],button:not([tabindex="-1"]),input,select')) {
+    const scope = document.querySelector('[role=dialog]') || document; // an open menu keeps the focus
+    for (const x of scope.querySelectorAll('a[href],button:not([tabindex="-1"]),input,select')) {
       if (x === from || x.disabled) continue;
       const b = x.getBoundingClientRect();
       if (!b.width || !b.height) continue;

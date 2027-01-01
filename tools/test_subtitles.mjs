@@ -1,8 +1,9 @@
 // The subtitle rules, in Node: node --test tools/test_subtitles.mjs
 import test from 'node:test';
 import { deepStrictEqual as eq } from 'node:assert';
-import { writtenDirection, inReadingOrder, hasArabic, prepareCue, shifted, missingSubtitle } from '../js/subtitles.js';
+import { writtenDirection, inReadingOrder, hasArabic, prepareCue, shifted, missingSubtitle, placeCues } from '../js/subtitles.js';
 import * as store from '../js/store.js';
+import { details } from '../js/parse.js';
 
 const srt = lines => lines.map((l, i) => `${i + 1}\r\n00:00:0${i},000 --> 00:00:0${i},900\r\n${l}\r\n`).join('\r\n');
 
@@ -156,4 +157,31 @@ test('with storage full, choices last for the visit', () => {
   store.saveSubtitleDelay('5', 'en', 4);
   store.setPref('subtitleColor', 'yellow');
   eq([store.subtitleChoice('1').track, store.subtitleDelay('5', 'en'), store.pref('subtitleColor')], ['en', 4, 'yellow']);
+});
+
+// ---- Where the lines sit ----
+
+test('lines keep clear of what is under and over them', () => {
+  const at = o => placeCues({ base: 20, floor: 0, ceiling: Infinity, font: 20, box: false, ...o });
+  eq(at({}), { bottom: 20, font: 20, fits: true });
+  eq(at({ floor: 80, ceiling: 300 }), { bottom: 80, font: 20, fits: true });
+  eq(at({ base: 150, floor: 80, ceiling: 400 }), { bottom: 150, font: 20, fits: true });
+  eq(at({ base: 150, floor: 80, ceiling: 180 }), { bottom: 124, font: 20, fits: true });
+  eq(at({ floor: 110, ceiling: 152, font: 30 }), { bottom: 110, font: 15, fits: false });
+  eq(at({ floor: 110, ceiling: 155, font: 30, box: true }), { bottom: 110, font: 15, fits: false });
+  eq(at({ floor: 110, ceiling: 120, font: 30 }), { bottom: 110, font: 12, fits: false });
+  eq(at({ base: 230.1, floor: 110, ceiling: 300.3, font: 34.08 }).font, 34.08);
+  eq(at({ floor: 116, ceiling: 116, font: 11 }), { bottom: 116, font: 11, fits: false });
+});
+
+// ---- What a title says about its languages ----
+
+test('all audio languages, and the ones with only a styled track', () => {
+  const file = (type, ext) => ({ type, extention: ext, file: `https://cnth2.shabakaty.com/vascin-translation-files/x.${ext}` });
+  const it = details({ nb: '1', en_title: 'A', videoLanguages: [{ en_title: 'English' }, { en_title: 'Arabic' }],
+    translations: [file('ar', 'ass'), file('en', 'ass'), file('en', 'srt')] });
+  eq(it.spoken, ['English', 'Arabic']);
+  eq(it.audio.en, 'English');
+  eq(it.styledOnly, ['ar']);
+  eq(it.subtitles.map(s => s.lang), ['en']);
 });
