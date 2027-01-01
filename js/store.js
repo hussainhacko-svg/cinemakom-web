@@ -21,7 +21,11 @@ export function write(name, value) {
 }
 
 // ---- Preferences ----
-const DEFAULTS = { lang: '', theme: 'marquee', quality: 'auto', subtitles: 'ar', subtitleSize: 'medium', volume: 1 };
+const DEFAULTS = {
+  lang: '', theme: 'marquee', quality: 'auto', subtitles: 'ar', volume: 1,
+  subtitleSize: 'medium', subtitleColor: 'white', subtitleBackground: 'outline', subtitlePosition: 'normal',
+  skipIntros: 'off', skipLength: '10',
+};
 export const pref = name => { const p = read('prefs', {}); return name in p ? p[name] : DEFAULTS[name]; };
 export function setPref(name, value) {
   const p = Object.assign({}, read('prefs', {}));
@@ -133,4 +137,40 @@ export function playTarget(it) {
   if (!row) return { id: it.linked || it.titleId };
   if (!row.done) return { id: row.videoId, s: row.s, e: row.e, left: resumeAt(row) ? row.dur - row.pos : 0 };
   return row.next ? { id: row.next.id, s: row.next.s, e: row.next.e } : { id: it.titleId };
+}
+
+// ---- Subtitles: what was picked for a movie or a series, and the delay of
+// each track of a video, in tenths of a second. Both keep the last 600. ----
+const MAX_SUBTITLES = 600;
+function keep(name, key, row) {
+  const rows = Object.assign({}, read(name, {}));
+  if (row) rows[key] = Object.assign(row, { at: Date.now() }); else delete rows[key];
+  const ids = Object.keys(rows);
+  if (ids.length > MAX_SUBTITLES) {
+    ids.sort((a, b) => rows[a].at - rows[b].at).slice(0, ids.length - MAX_SUBTITLES).forEach(k => delete rows[k]);
+  }
+  write(name, rows);
+}
+export function subtitleChoice(titleId) {
+  const row = read('titleSubtitles', {})[titleId] || {};
+  const choice = { directions: Object.assign({}, row.directions) };
+  if (row.track) choice.track = row.track;
+  return choice;
+}
+export function saveSubtitleChoice(titleId, { track, direction }) {
+  const choice = subtitleChoice(titleId);
+  if (track) choice.track = track;
+  if (direction) {
+    const [lang, value] = direction;
+    if (value === 'auto') delete choice.directions[lang]; else choice.directions[lang] = value;
+  }
+  keep('titleSubtitles', titleId, choice);
+}
+export const subtitleDelay = (videoId, lang) => (read('subtitleDelays', {})[videoId] || {})[lang] || 0;
+export function saveSubtitleDelay(videoId, lang, tenths) {
+  const row = Object.assign({}, read('subtitleDelays', {})[videoId]);
+  delete row.at;
+  row[lang] = Math.min(600, Math.max(-600, Math.round(tenths)));
+  if (!row[lang]) delete row[lang];
+  keep('subtitleDelays', videoId, Object.keys(row).length ? row : null);
 }
