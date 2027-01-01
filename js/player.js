@@ -294,6 +294,7 @@ export function watch(firstId) {
   function drawCues(active) {
     clear(cues);
     for (const cue of active) cues.appendChild(h('p', {}, h('span', {}, cue.getCueAsHTML ? cue.getCueAsHTML() : cue.text)));
+    place();
   }
   async function pickSubtitle(lang) {
     const mine = turn;
@@ -330,20 +331,47 @@ export function watch(firstId) {
     if (!shown && !offered) return;
     const up = y => all.bottom - y;
     const own = getComputedStyle(cues), font = parseFloat(own.fontSize);
-    const above = floor => placeCues({
-      base: parseFloat(own.bottom), floor, font, box: cues.classList.contains('box'),
-      ceiling: shown ? up(playButton.getBoundingClientRect().bottom) - 8 : Infinity,
+    const ceiling = shown ? up(playButton.getBoundingClientRect().bottom) - 8 : Infinity;
+    const above = (floor, tall) => placeCues({
+      base: parseFloat(own.bottom), floor, ceiling, font, tall, box: cues.classList.contains('box'),
     });
     const overBar = () => up(bottomBar.getBoundingClientRect().top) + (all.height > 430 ? 12 : 4);
-    let to = above(offered ? up(offered.top) + 12 : overBar());
+    let floor = offered ? up(offered.top) + 12 : overBar();
+    let to = above(floor);
     // A phone held sideways has no room between the play button and an offer:
     // the lines go beside the offer, which is always on the right.
     if (offered && !to.fits) {
-      to = above(overBar());
+      floor = overBar();
+      to = above(floor);
       cues.style.right = all.right - offered.left + 12 + 'px';
     }
-    cues.style.bottom = to.bottom + 'px';
-    if (to.font !== font) cues.style.fontSize = to.font + 'px';
+    const put = () => {
+      cues.style.bottom = to.bottom + 'px';
+      cues.style.fontSize = to.font + 'px';
+    };
+    put();
+    if (cues.offsetHeight <= ceiling - to.bottom + 1) return;
+    // Long lines wrapped to more than two: come down, and if that isn't enough,
+    // take the largest text that fits. Smaller text wraps less, so each size
+    // has to be tried.
+    let large = to.font, small = Math.min(12, large);
+    to = above(floor, cues.offsetHeight / to.font);
+    if (!to.fits) {
+      const fitsAt = size => {
+        cues.style.fontSize = size + 'px';
+        return cues.offsetHeight <= ceiling - floor + 1;
+      };
+      if (!fitsAt(large)) {
+        large = Math.ceil(large) - 1;
+        while (small < large) {
+          const middle = Math.ceil((small + large) / 2);
+          if (fitsAt(middle)) small = middle; else large = middle - 1;
+        }
+        large = small;
+      }
+      to = { bottom: floor, font: large };
+    }
+    put();
   }
 
   // ---- The subtitle menu ----

@@ -679,6 +679,29 @@ def check_review(browser, base):
     assert not bad, "; ".join(bad)
 
 
+def check_long_lines(browser, base):
+    """Lines that wrap to three or more stay clear of Play, the seek bar and an offer."""
+    srt = ("1\n00:00:00,000 --> 00:00:04,000\nShort\n\n2\n00:00:04,000 --> 00:00:34,000\n"
+           "A line that is much too long to fit across a phone held upright\nand the second one is just as long as that, or longer\n")
+    bad = []
+    for size in [(393, 852), (320, 568), (852, 393)]:
+        for background in ["outline", "box"]:
+            w = Watch(browser, base, size=size, srt=srt, prefs={"subtitlePosition": "high", "subtitleBackground": background, "subtitleSize": "large"})
+            w.seek(3.5)
+            for at in [6, 32]:  # the line changes while the controls show; then with Next episode
+                w.seek(at)
+                expect(w.page.locator(".cues p")).to_contain_text("much too long")
+                hit = w.page.evaluate("""() => {
+                  const r = s => document.querySelector(s) && document.querySelector(s).getBoundingClientRect(), a = r('.cues p > span');
+                  return ['.big', '.player-bottom', '.offer .btn'].filter(s => { const b = r(s);
+                    return b && Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1; });
+                }""")
+                if hit:
+                    bad.append((size, background, at, hit))
+            w.done()
+    assert not bad, bad
+
+
 SHADOW = "rgb(0, 0, 0) 0px 0px 3px, rgb(0, 0, 0) 0px 1px 3px, rgb(0, 0, 0) 0px 0px 6px"
 LOOK = {(393, 852): ["27.264px", "rgb(255, 255, 255)", SHADOW, 43], (1280, 720): ["40.96px", "rgb(255, 255, 255)", SHADOW, 36]}
 
@@ -714,6 +737,7 @@ CHECKS = [
     ("see all", check_see_all),
     ("default look", check_default_look),
     ("review", check_review),
+    ("long lines", check_long_lines),
 ]
 
 if __name__ == "__main__":
