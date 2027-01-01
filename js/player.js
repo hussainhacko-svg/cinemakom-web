@@ -74,7 +74,8 @@ export function watch(firstId) {
     info = episode = next = null;
     sheets = null;
     kept.clear();
-    lastAt = 0;
+    skipped = 0;
+    quiet = false;
     closePanel(false);
     clear(offer); clear(failure);
     offers();
@@ -95,6 +96,7 @@ export function watch(firstId) {
       const intro = introToSkip(resumeTo, info ? info.duration : 0);
       if (intro) { // never loaded, so the video buffers once
         kept.add(intro);
+        skipped = intro.end - resumeTo;
         resumeTo = intro.end;
       } else if (resumeTo) notes.push(t('resuming', clock(resumeTo)));
       if (info) {
@@ -172,6 +174,8 @@ export function watch(firstId) {
   }
   function start(url) {
     el.classList.add('loading');
+    lastAt = 0;
+    target = null;
     video.src = url;
     video.load();
     guard();
@@ -295,6 +299,8 @@ export function watch(firstId) {
     const mine = turn;
     const track = info && info.subtitles.find(s => s.lang === lang);
     setSubtitle(null);
+    delay = 0;
+    direction = 'auto';
     if (!track) return;
     delay = store.subtitleDelay(id, lang);
     direction = store.subtitleChoice(info.titleId).directions[lang] || 'auto';
@@ -345,6 +351,8 @@ export function watch(firstId) {
   let panel = null;
   const shownLanguage = () => (info && info.subtitles.some(s => s.lang === subtitle) ? subtitle : 'off');
   function openPanel() {
+    if (!info) return; // the next episode is still loading
+    el.classList.add('menu-open');
     panel = subtitlePanel({
       languages: info.subtitles.map(s => s.lang),
       language: shownLanguage, delay: () => delay, direction: () => direction,
@@ -375,6 +383,7 @@ export function watch(firstId) {
     if (!panel) return;
     panel.remove();
     panel = null;
+    el.classList.remove('menu-open');
     const button = chips.querySelector('.sub-button');
     if (refocus && button) button.focus();
     wake();
@@ -402,6 +411,7 @@ export function watch(firstId) {
     if (!(video.duration > 0)) return;
     const intro = s > video.currentTime && introToSkip(s, video.duration);
     if (intro) { kept.add(intro); s = intro.end; }
+    quiet = false;
     video.currentTime = Math.min(Math.max(0, s), video.duration - 1);
     wake();
   }
@@ -450,7 +460,7 @@ export function watch(firstId) {
     if (!show || !(video.duration > 0) || video.currentTime < 1 || el.classList.contains('loading')) return;
     // A short look at something already watched doesn't un-watch it.
     const old = store.progress(id);
-    if (old && old.done && video.currentTime < 30) return;
+    if (old && old.done && video.currentTime < 30 + skipped) return;
     if (show.series && !episode) return;
     store.saveProgress(show, show.series ? episode : null, video.currentTime, video.duration, next);
     savedAt = Date.now();
@@ -536,7 +546,9 @@ export function watch(firstId) {
 
   // The ones to leave alone: already skipped once, or gone back into.
   const kept = new Set();
-  let lastAt = 0;
+  let lastAt = 0, target = null; // where it played last, and a seek still under way
+  let skipped = 0; // seconds of this video that weren't watched
+  let quiet = false; // the next 'playing' comes from a skip, not from the viewer
   const introAt = at => (info ? info.intros.find(r => at >= r.start && at < r.end) : null);
   // The intro to skip at `at`. Never one that runs to the end of the file.
   function introToSkip(at, duration) {
@@ -546,8 +558,9 @@ export function watch(firstId) {
   // Going back into an intro plays it; going back to before it, it is skipped
   // again. The system's own controls come through here too.
   function wentBack() {
-    const at = video.currentTime;
-    if (!info || at > lastAt - 0.25) return;
+    const at = video.currentTime, from = target === null ? lastAt : target;
+    target = at;
+    if (!info || at > from - 0.25) return;
     for (const r of info.intros) if (at < r.start) kept.delete(r); else if (at < r.end) kept.add(r);
   }
 
@@ -583,7 +596,12 @@ export function watch(firstId) {
     if (!el.classList.contains('idle')) paint();
     if (!video.seeking) {
       const intro = introToSkip(video.currentTime, video.duration);
-      if (intro) { kept.add(intro); video.currentTime = intro.end; } // the controls stay hidden
+      if (intro) { // the controls stay hidden
+        kept.add(intro);
+        skipped += intro.end - video.currentTime;
+        quiet = true;
+        video.currentTime = intro.end;
+      }
       lastAt = video.currentTime;
     }
     offers();
@@ -598,8 +616,14 @@ export function watch(firstId) {
   });
   let soughtAt = 0;
   on('seeking', () => { wentBack(); soughtAt = Date.now(); steadyFrom = 0; });
+  on('seeked', () => { target = null; lastAt = video.currentTime; });
   on('canplay', () => { el.classList.remove('loading'); clearTimeout(watchdog); });
-  on('playing', () => { el.classList.remove('loading'); clearTimeout(watchdog); wake(); });
+  on('playing', () => {
+    el.classList.remove('loading');
+    clearTimeout(watchdog);
+    if (!quiet) wake();
+    quiet = false;
+  });
   const paintPlay = () => {
     clear(playButton).appendChild(icon(video.paused ? 'play' : 'pause'));
     playButton.setAttribute('aria-label', t(video.paused ? 'play' : 'pause'));

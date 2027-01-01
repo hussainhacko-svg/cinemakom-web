@@ -201,31 +201,30 @@ export function segmented(label, options, value, onpick) {
   return el;
 }
 // A − or + that repeats while it's held, then goes five at a time. `run` gets
-// how many steps to take. Keys and remotes only click: one step each.
+// how many steps to take. A short press counts when it is let go, so a finger
+// that only scrolls the menu changes nothing.
 export function holdButton(label, sign, run) {
   let timer, held = false;
   const stop = () => clearTimeout(timer);
   const el = h('button', { class: 'ctl', 'aria-label': label, title: label }, sign);
   el.addEventListener('pointerdown', e => {
-    if (e.button || el.disabled) return;
-    held = true;
-    run(1);
+    if (e.button) return;
     const since = Date.now();
     const again = () => {
       if (!el.isConnected || el.disabled) return;
+      held = true;
       run(Date.now() - since > 1500 ? 5 : 1);
       timer = setTimeout(again, 100);
     };
+    held = false;
     stop();
     timer = setTimeout(again, 400);
   });
   for (const name of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) el.addEventListener(name, stop);
-  el.addEventListener('pointercancel', () => { held = false; });
   el.addEventListener('contextmenu', e => e.preventDefault()); // a long press on Android
   el.addEventListener('click', e => {
-    const counted = held && e.detail > 0; // the press already took its step
+    if (!held || !e.detail) run(1); // after a hold, the click is only its end
     held = false;
-    if (!counted) run(1);
   });
   return el;
 }

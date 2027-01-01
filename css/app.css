@@ -296,10 +296,11 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .cues.at-low { bottom: 2%; bottom: max(2%, calc(8px + env(safe-area-inset-bottom, 0px))); }
 .cues.at-high { bottom: 20%; bottom: var(--high, 20%); }
 /* Each line in its own direction, set by the mark it starts with. */
-.cues span { white-space: pre-line; unicode-bidi: plaintext; }
+.cues p > span { white-space: pre-line; unicode-bidi: plaintext; }
 .cues.box { text-shadow: none; }
-.cues.box span { display: inline-block; padding: .1em .4em; border-radius: 6px; background: #15100c; background: rgba(21, 16, 12, .8); }
-/* The subtitle menu */
+.cues.box p > span { display: inline-block; padding: .1em .4em; border-radius: 6px; background: #15100c; background: rgba(21, 16, 12, .8); }
+/* The subtitle menu. What is outside it only closes it. */
+.menu-open .player-top, .menu-open .player-mid, .menu-open .player-bottom, .menu-open .offer { pointer-events: none; }
 .sub-panel { position: absolute; z-index: 3; top: 12px; right: 12px; top: calc(12px + env(safe-area-inset-top, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); width: 340px; max-width: calc(100% - 24px); max-width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)); max-height: calc(100% - 24px); max-height: calc(100% - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)); overflow-y: auto; -webkit-overflow-scrolling: touch; background: var(--raised); border: 1px solid var(--strong); border-radius: 16px; padding: 4px 8px 8px 16px; font-size: 15px; }
 [dir=rtl] .sub-panel { right: auto; left: 12px; left: calc(12px + env(safe-area-inset-left, 0px)); padding: 4px 16px 8px 8px; }
 .sub-head, .sub-row, .sub-steps { display: flex; align-items: center; justify-content: space-between; }

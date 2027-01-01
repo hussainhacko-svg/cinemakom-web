@@ -1,6 +1,6 @@
 # Subtitles and player update
 
-Status: approved on 2027-01-02. Nothing is built yet.
+Status: approved and built on 2027-01-02, on branch `subtitles-and-player`. The checks on a real iPhone and iPad are left.
 
 ## Why
 

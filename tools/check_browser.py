@@ -526,10 +526,11 @@ def check_intros(browser, base):
 
     w = Watch(browser, base, prefs=on, intros=[(10, 18)])
     page = w.page
-    w.seek(9, pause=False)
+    w.seek(5, pause=False)  # the controls hide before the intro comes
     expect(page.locator(".player")).to_have_class(re.compile(r"\bidle\b"))
     page.wait_for_function("() => document.querySelector('video').currentTime >= 18")
-    expect(page.locator(".player")).to_have_class(re.compile(r"\bidle\b"))
+    page.wait_for_timeout(600)  # past the events that follow a jump
+    assert page.evaluate("() => document.querySelector('.player').classList.contains('idle')"), "the skip brought the controls up"
     w.seek(12, pause=False)  # back into it: it plays, and offers the button
     page.wait_for_timeout(700)
     assert 12 < w.at < 15, w.at
@@ -607,6 +608,77 @@ def check_see_all(browser, base):
     page.close()
 
 
+def check_review(browser, base):
+    """What a review of the first version found."""
+    bad = []
+
+    def expected(name, ok, detail=""):
+        if not ok:
+            bad.append(f"{name} {detail}".strip())
+
+    # A press on a control closes the menu and does nothing else.
+    w = Watch(browser, base, has_touch=True)
+    page = w.page
+    w.seek(3)
+    bar = page.locator(".seekbar").bounding_box()
+    x, y = bar["x"] + bar["width"] / 2, bar["y"] + bar["height"] / 2
+    for name, press in [("click", page.mouse.click), ("tap", page.touchscreen.tap)]:
+        w.open_panel()
+        press(x, y)
+        page.wait_for_timeout(300)
+        expected(f"{name} on the seek bar closes the menu only", page.locator(".sub-panel").count() == 0 and abs(w.at - 3) < 0.1, w.at)
+        w.seek(3)
+    # A finger that scrolls the menu from a Sync button leaves it alone.
+    w.open_panel()
+    page.evaluate("() => { const b = document.querySelectorAll('[data-row=sync] button')[1];"
+                  " for (const n of ['pointerdown', 'pointercancel']) b.dispatchEvent(new PointerEvent(n, { pointerType: 'touch', bubbles: true })); }")
+    page.wait_for_timeout(600)
+    expected("scrolling from a Sync button", w.row("sync").locator("output").inner_text() == "0.0 s")
+    # The old episode's button, while the next one loads.
+    w.row("sync").locator("button").nth(1).click()
+    page.keyboard.press("Escape")
+    held = []
+    page.route(re.compile(r"/allVideoInfo/id/2"), lambda route: held.append(route))
+    page.evaluate("() => document.querySelector('.player').focus()")
+    page.keyboard.press("n")
+    page.wait_for_timeout(300)
+    page.evaluate("() => { const b = document.querySelector('.sub-button'); if (b) b.click(); }")
+    expected("the button between episodes", not w.errors, w.errors)
+    # The next episode lacks the language: no delay left over from the last one.
+    w.tracks = ("en",)
+    w.respond(held.pop())
+    w.playing()
+    w.open_panel()
+    expected("a delay left from the last episode", w.row("sync").locator("output").inner_text() == "0.0 s")
+    w.context.close()
+
+    # A skip is not watching: a finished episode stays finished.
+    done = {"1": {"title": {"id": "1", "titleId": "1", "en": "Series"}, "s": 1, "e": 1, "pos": 40, "dur": 40, "at": 1, "done": True, "next": None}}
+    w = Watch(browser, base, prefs={"skipIntros": "on"}, intros=[(0, 32)], progress=done)
+    w.page.wait_for_timeout(700)
+    w.page.evaluate("() => document.querySelector('video').pause()")
+    w.page.wait_for_timeout(200)
+    row = w.page.evaluate("() => JSON.parse(localStorage.getItem('cinemakom.progress'))['1']")
+    expected("a finished episode stays finished", row["pos"] == 40, row["pos"])
+    w.done()
+
+    # Two quick seeks, the second back into the intro.
+    w = Watch(browser, base, prefs={"skipIntros": "on"}, intros=[(10, 18)])
+    w.seek(2)
+    w.page.evaluate("() => { const v = document.querySelector('video'); v.currentTime = 35; setTimeout(() => { v.currentTime = 12; v.play(); }); }")
+    w.page.wait_for_timeout(1200)
+    expected("two quick seeks", 12 < w.at < 15, w.at)
+    w.done()
+
+    # A line with a speaker and a style inside is still one box.
+    w = Watch(browser, base, prefs={"subtitleBackground": "box"}, srt="1\n00:00:00,000 --> 00:00:30,000\n<v Bob>Hello <c.x>big</c> world\n")
+    w.seek(3)
+    boxes = w.page.evaluate("() => [...document.querySelectorAll('.cues *')].filter(e => getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)').length")
+    expected("one box", boxes == 1, boxes)
+    w.done()
+    assert not bad, "; ".join(bad)
+
+
 SHADOW = "rgb(0, 0, 0) 0px 0px 3px, rgb(0, 0, 0) 0px 1px 3px, rgb(0, 0, 0) 0px 0px 6px"
 LOOK = {(393, 852): ["27.264px", "rgb(255, 255, 255)", SHADOW, 43], (1280, 720): ["40.96px", "rgb(255, 255, 255)", SHADOW, 36]}
 
@@ -641,6 +713,7 @@ CHECKS = [
     ("notes", check_notes),
     ("see all", check_see_all),
     ("default look", check_default_look),
+    ("review", check_review),
 ]
 
 if __name__ == "__main__":
